@@ -964,10 +964,45 @@ export default function App() {
               </div>
             </div>
 
-            <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-4 space-y-3">
+            <div className="space-y-3 pt-1">
+              <div className="flex gap-3">
+                <button
+                  type="button"
+                  onClick={() => alterarQuantidade(-1)}
+                  disabled={salvando || qtdHoje === 0}
+                  className="flex-1 rounded-xl bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 py-3 font-semibold text-sm transition"
+                >
+                  -1 Corrigir
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => alterarQuantidade(1)}
+                  disabled={salvando}
+                  className="flex-1 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 py-3 font-semibold text-sm transition"
+                >
+                  +1 Registar
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={pedirApoioFissura}
+                disabled={carregandoFissura || cooldownRestante > 0}
+                className="w-full rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-300 hover:bg-amber-500/25 disabled:opacity-50 disabled:cursor-not-allowed py-3 text-sm font-semibold transition"
+              >
+                {carregandoFissura
+                  ? 'A chamar apoio...'
+                  : cooldownRestante > 0
+                  ? `Aguarde ${cooldownRestante}s...`
+                  : 'Estou com vontade de fumar'}
+              </button>
+            </div>
+
+            <div className="bg-zinc-950/70 border border-zinc-800/80 rounded-xl p-4 space-y-3">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-xs font-semibold text-zinc-200">Super sequência da semana</p>
+                  <p className="text-xs font-semibold text-zinc-300">Super sequência da semana</p>
                   <p className="text-xs text-zinc-500">
                     {semana.diasBatidos} {semana.diasBatidos === 1 ? 'dia' : 'dias'} dentro da meta (
                     {metaDiaria}/dia)
@@ -997,9 +1032,9 @@ export default function App() {
               </div>
             </div>
 
-            <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-4 space-y-2.5">
+            <div className="bg-zinc-950/70 border border-zinc-800/80 rounded-xl p-4 space-y-2.5">
               <div className="flex items-center justify-between">
-                <p className="text-xs font-semibold text-zinc-200">Evolução (últimos 30 dias)</p>
+                <p className="text-xs font-semibold text-zinc-300">Evolução (últimos 30 dias)</p>
                 <span className="text-[11px] text-zinc-500">
                   {diasRegistradosCount}{' '}
                   {diasRegistradosCount === 1 ? 'dia registado' : 'dias registados'}
@@ -1022,41 +1057,6 @@ export default function App() {
                   <p className="text-sm font-bold text-emerald-300 mt-0.5">{melhorDia30}</p>
                 </div>
               </div>
-            </div>
-
-            <div className="flex gap-3">
-              <button
-                type="button"
-                onClick={() => alterarQuantidade(-1)}
-                disabled={salvando || qtdHoje === 0}
-                className="flex-1 rounded-xl bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 py-3 font-semibold text-sm transition"
-              >
-                -1 Corrigir
-              </button>
-
-              <button
-                type="button"
-                onClick={() => alterarQuantidade(1)}
-                disabled={salvando}
-                className="flex-1 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 py-3 font-semibold text-sm transition"
-              >
-                +1 Registar
-              </button>
-            </div>
-
-            <div className="border-t border-zinc-800 pt-4">
-              <button
-                type="button"
-                onClick={pedirApoioFissura}
-                disabled={carregandoFissura || cooldownRestante > 0}
-                className="w-full rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-300 hover:bg-amber-500/25 disabled:opacity-50 disabled:cursor-not-allowed py-2.5 text-sm font-semibold transition"
-              >
-                {carregandoFissura
-                  ? 'A chamar apoio...'
-                  : cooldownRestante > 0
-                  ? `Aguarde ${cooldownRestante}s...`
-                  : 'Estou com vontade de fumar'}
-              </button>
             </div>
           </>
         )}
