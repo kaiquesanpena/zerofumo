@@ -36,7 +36,7 @@ const FALLBACKS_FISSURA = [
 
 function obterJanelaSemana(registrosLista, meta, hojeISO) {
   const hojeDate = new Date()
-  const diaSemana = hojeDate.getDay() // 0 = dom, 1 = seg ... 6 = sáb
+  const diaSemana = hojeDate.getDay()
   const diffParaSegunda = diaSemana === 0 ? -6 : 1 - diaSemana
 
   const segunda = new Date(hojeDate)
@@ -88,6 +88,29 @@ function obterJanelaSemana(registrosLista, meta, hojeISO) {
   }
 
   return { dias, diasBatidos, sequenciaAtual }
+}
+
+function LogoBadge({ size = 'w-8 h-8' }) {
+  const [erroImg, setErroImg] = useState(false)
+
+  if (erroImg) {
+    return (
+      <div
+        className={`${size} rounded-xl bg-zinc-800 border border-zinc-700 flex items-center justify-center text-xs font-bold text-emerald-400 shrink-0`}
+      >
+        ZF
+      </div>
+    )
+  }
+
+  return (
+    <img
+      src="/icon-512.png"
+      alt="Logo ZeroFumo"
+      onError={() => setErroImg(true)}
+      className={`${size} rounded-xl object-cover border border-zinc-800 shrink-0`}
+    />
+  )
 }
 
 export default function App() {
@@ -326,7 +349,7 @@ export default function App() {
 
   if (carregando) {
     return (
-      <div className="min-h-screen bg-zinc-950 text-zinc-100 flex items-center justify-center">
+      <div className="min-h-screen w-full overflow-x-hidden bg-zinc-950 text-zinc-100 flex items-center justify-center">
         A carregar...
       </div>
     )
@@ -334,12 +357,22 @@ export default function App() {
 
   if (!sessao) {
     return (
-      <div className="min-h-screen bg-zinc-950 text-zinc-100 flex items-center justify-center p-4">
+      <div
+        translate="no"
+        className="min-h-screen w-full overflow-x-hidden bg-zinc-950 text-zinc-100 flex items-center justify-center p-4"
+      >
         <form
           onSubmit={autenticar}
           className="w-full max-w-sm bg-zinc-900 border border-zinc-800 rounded-2xl p-6 space-y-4"
         >
-          <h1 className="text-xl font-bold">ZeroFumo</h1>
+          <div className="flex items-center gap-3">
+            <LogoBadge size="w-10 h-10" />
+            <div>
+              <h1 className="text-xl font-bold leading-tight">ZeroFumo</h1>
+              <p className="text-xs text-zinc-400">Controle diário e redução gradual</p>
+            </div>
+          </div>
+
           <p className="text-sm text-zinc-400">
             {modoCadastro ? 'Cria a tua conta para guardar o progresso.' : 'Entra na tua conta.'}
           </p>
@@ -350,7 +383,7 @@ export default function App() {
             placeholder="E-mail"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            className="w-full rounded-xl bg-zinc-950 border border-zinc-800 px-3 py-2 text-sm outline-none focus:border-emerald-500"
+            className="w-full rounded-xl bg-zinc-950 border border-zinc-800 px-3 py-2 text-base sm:text-sm outline-none focus:border-emerald-500"
           />
 
           <input
@@ -359,7 +392,7 @@ export default function App() {
             placeholder="Senha"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            className="w-full rounded-xl bg-zinc-950 border border-zinc-800 px-3 py-2 text-sm outline-none focus:border-emerald-500"
+            className="w-full rounded-xl bg-zinc-950 border border-zinc-800 px-3 py-2 text-base sm:text-sm outline-none focus:border-emerald-500"
           />
 
           {aviso && <p className="text-xs text-amber-400">{aviso}</p>}
@@ -493,14 +526,20 @@ export default function App() {
   return (
     <div
       translate="no"
-      className="min-h-screen bg-zinc-950 text-zinc-100 p-4 flex flex-col items-center justify-center"
+      className="min-h-screen w-full overflow-x-hidden bg-zinc-950 text-zinc-100 p-4 flex flex-col items-center justify-center"
     >
       <div className="w-full max-w-md bg-zinc-900 border border-zinc-800 rounded-2xl p-6 space-y-6">
         <div className="flex items-center justify-between gap-2">
-          <div>
-            <h1 className="text-xl font-bold">ZeroFumo</h1>
-            <p className="text-xs text-zinc-400">Hoje: {HOJE}</p>
+          <div className="flex items-center gap-2.5">
+            <LogoBadge size="w-9 h-9" />
+            <div>
+              <h1 className="text-xl font-bold leading-tight">ZeroFumo</h1>
+              <p className="text-xs text-zinc-400">
+                {mostrarConfig ? 'Configurações do perfil' : `Hoje: ${HOJE}`}
+              </p>
+            </div>
           </div>
+
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -510,7 +549,7 @@ export default function App() {
               }}
               className="text-xs text-zinc-300 hover:text-white border border-zinc-800 px-3 py-1.5 rounded-lg"
             >
-              {mostrarConfig ? 'Fechar' : 'Perfil'}
+              {mostrarConfig ? 'Voltar' : 'Perfil'}
             </button>
             <button
               type="button"
@@ -522,7 +561,7 @@ export default function App() {
           </div>
         </div>
 
-        {mostrarConfig && (
+        {mostrarConfig ? (
           <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-4 space-y-4">
             <form onSubmit={guardarPerfil} className="space-y-3">
               <p className="text-xs font-semibold text-zinc-300">Configurar base e meta</p>
@@ -536,7 +575,7 @@ export default function App() {
                     min="0"
                     value={formPerfil.preco_maco}
                     onChange={(e) => setFormPerfil({ ...formPerfil, preco_maco: e.target.value })}
-                    className="w-full rounded-lg bg-zinc-900 border border-zinc-800 px-2.5 py-1.5 text-sm text-zinc-100"
+                    className="w-full rounded-lg bg-zinc-900 border border-zinc-800 px-2.5 py-1.5 text-base sm:text-sm text-zinc-100"
                   />
                 </label>
 
@@ -549,7 +588,7 @@ export default function App() {
                     onChange={(e) =>
                       setFormPerfil({ ...formPerfil, cigarros_por_maco: e.target.value })
                     }
-                    className="w-full rounded-lg bg-zinc-900 border border-zinc-800 px-2.5 py-1.5 text-sm text-zinc-100"
+                    className="w-full rounded-lg bg-zinc-900 border border-zinc-800 px-2.5 py-1.5 text-base sm:text-sm text-zinc-100"
                   />
                 </label>
 
@@ -562,7 +601,7 @@ export default function App() {
                     onChange={(e) =>
                       setFormPerfil({ ...formPerfil, consumo_inicial: e.target.value })
                     }
-                    className="w-full rounded-lg bg-zinc-900 border border-zinc-800 px-2.5 py-1.5 text-sm text-zinc-100"
+                    className="w-full rounded-lg bg-zinc-900 border border-zinc-800 px-2.5 py-1.5 text-base sm:text-sm text-zinc-100"
                   />
                 </label>
 
@@ -573,7 +612,7 @@ export default function App() {
                     min="0"
                     value={formPerfil.meta_diaria}
                     onChange={(e) => setFormPerfil({ ...formPerfil, meta_diaria: e.target.value })}
-                    className="w-full rounded-lg bg-zinc-900 border border-zinc-800 px-2.5 py-1.5 text-sm text-zinc-100"
+                    className="w-full rounded-lg bg-zinc-900 border border-zinc-800 px-2.5 py-1.5 text-base sm:text-sm text-zinc-100"
                   />
                 </label>
 
@@ -582,7 +621,7 @@ export default function App() {
                   <select
                     value={formPerfil.modo_parada}
                     onChange={(e) => setFormPerfil({ ...formPerfil, modo_parada: e.target.value })}
-                    className="w-full rounded-lg bg-zinc-900 border border-zinc-800 px-2.5 py-1.5 text-sm text-zinc-100"
+                    className="w-full rounded-lg bg-zinc-900 border border-zinc-800 px-2.5 py-1.5 text-base sm:text-sm text-zinc-100"
                   >
                     <option value="fixa">Meta fixa</option>
                     <option value="gradual">Redução gradual</option>
@@ -599,7 +638,7 @@ export default function App() {
                       onChange={(e) =>
                         setFormPerfil({ ...formPerfil, reducao_semanal: e.target.value })
                       }
-                      className="w-full rounded-lg bg-zinc-900 border border-zinc-800 px-2.5 py-1.5 text-sm text-zinc-100"
+                      className="w-full rounded-lg bg-zinc-900 border border-zinc-800 px-2.5 py-1.5 text-base sm:text-sm text-zinc-100"
                     />
                   </label>
                 )}
@@ -654,156 +693,159 @@ export default function App() {
               Desenvolvido por Kaique Santana Pena
             </p>
           </div>
-        )}
-
-        <div className="grid grid-cols-2 gap-3">
-          <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-4">
-            <p className="text-xs text-zinc-400">Fumados hoje</p>
-            <p
-              className={`text-3xl font-bold mt-1 ${
-                excedeuMeta ? 'text-rose-400' : 'text-emerald-400'
-              }`}
-            >
-              {qtdHoje}
-            </p>
-            <p className="text-xs text-zinc-500 mt-1">
-              Meta: {metaDiaria}
-              {modoGradual ? ` (-${reducaoSemanal}/sem)` : ''}
-            </p>
-          </div>
-
-          <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-4">
-            <p className="text-xs text-zinc-400">Economia estimada hoje</p>
-            <p className="text-3xl font-bold mt-1 text-emerald-400">R$ {economiaHoje}</p>
-            <p className="text-xs text-zinc-500 mt-1">{subtituloEconomiaHoje}</p>
-          </div>
-        </div>
-
-        {excedeuMeta && (
-          <div className="bg-rose-950/40 border border-rose-500/40 rounded-xl p-3.5 flex items-center justify-between">
-            <div>
-              <p className="text-xs font-semibold text-rose-300">Meta extrapolada hoje</p>
-              <p className="text-xs text-rose-200/80">
-                +{cigarrosExtrapoladosHoje} cigarros acima da meta
-              </p>
-            </div>
-            <p className="text-lg font-bold text-rose-400">R$ {valorExtrapoladoHoje}</p>
-          </div>
-        )}
-
-        <div className="grid grid-cols-2 gap-3">
-          <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-3.5">
-            <p className="text-xs text-zinc-400">Economia acumulada</p>
-            <p className="text-xl font-bold mt-1 text-emerald-400">R$ {economiaAcumulada}</p>
-            <p className="text-xs text-zinc-500 mt-0.5">
-              {totalCigarrosPoupadosAcumulados} poupados desde o início
-            </p>
-          </div>
-
-          <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-3.5">
-            <p className="text-xs text-zinc-400">Gasto acumulado</p>
-            <p className="text-xl font-bold mt-1 text-amber-300">R$ {gastoAcumulado}</p>
-            <p className="text-xs text-zinc-500 mt-0.5">
-              {totalCigarrosAcumulados} fumados desde o início
-            </p>
-          </div>
-        </div>
-
-        <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-xs font-semibold text-zinc-200">Super sequência da semana</p>
-              <p className="text-xs text-zinc-500">
-                {semana.diasBatidos} {semana.diasBatidos === 1 ? 'dia' : 'dias'} dentro da meta (
-                {metaDiaria}/dia)
-              </p>
-            </div>
-            <span className="text-xs font-bold px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-              {semana.sequenciaAtual}d seguidos
-            </span>
-          </div>
-
-          <div className="grid grid-cols-7 gap-1.5 text-center">
-            {semana.dias.map((d) => (
-              <div
-                key={d.iso}
-                className={`rounded-lg py-2 px-1 border text-xs ${
-                  d.isFuturo || d.semDados
-                    ? 'bg-zinc-900/40 border-zinc-800/60 text-zinc-600'
-                    : d.bateuMeta
-                    ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                    : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
-                } ${d.isHoje ? 'ring-1 ring-zinc-300' : ''}`}
-              >
-                <div className="text-[10px] font-medium">{d.label}</div>
-                <div className="font-bold mt-0.5">{d.isFuturo || d.semDados ? '—' : d.qtd}</div>
+        ) : (
+          <>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-4">
+                <p className="text-xs text-zinc-400">Fumados hoje</p>
+                <p
+                  className={`text-3xl font-bold mt-1 ${
+                    excedeuMeta ? 'text-rose-400' : 'text-emerald-400'
+                  }`}
+                >
+                  {qtdHoje}
+                </p>
+                <p className="text-xs text-zinc-500 mt-1">
+                  Meta: {metaDiaria}
+                  {modoGradual ? ` (-${reducaoSemanal}/sem)` : ''}
+                </p>
               </div>
-            ))}
-          </div>
-        </div>
 
-        <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-4 space-y-2.5">
-          <div className="flex items-center justify-between">
-            <p className="text-xs font-semibold text-zinc-200">Evolução (últimos 30 dias)</p>
-            <span className="text-[11px] text-zinc-500">
-              {diasRegistradosCount} {diasRegistradosCount === 1 ? 'dia registado' : 'dias registados'}
-            </span>
-          </div>
-
-          <div className="grid grid-cols-3 gap-2 text-center">
-            <div className="rounded-lg bg-zinc-900/70 border border-zinc-800/80 p-2">
-              <p className="text-[11px] text-zinc-400">Média/dia</p>
-              <p className="text-sm font-bold text-zinc-100 mt-0.5">{mediaDiaria30}</p>
+              <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-4">
+                <p className="text-xs text-zinc-400">Economia estimada hoje</p>
+                <p className="text-3xl font-bold mt-1 text-emerald-400">R$ {economiaHoje}</p>
+                <p className="text-xs text-zinc-500 mt-1">{subtituloEconomiaHoje}</p>
+              </div>
             </div>
-            <div className="rounded-lg bg-zinc-900/70 border border-zinc-800/80 p-2">
-              <p className="text-[11px] text-zinc-400">Na meta</p>
-              <p className="text-sm font-bold text-emerald-400 mt-0.5">
-                {diasNaMeta30}/{diasRegistradosCount}
-              </p>
+
+            {excedeuMeta && (
+              <div className="bg-rose-950/40 border border-rose-500/40 rounded-xl p-3.5 flex items-center justify-between">
+                <div>
+                  <p className="text-xs font-semibold text-rose-300">Meta extrapolada hoje</p>
+                  <p className="text-xs text-rose-200/80">
+                    +{cigarrosExtrapoladosHoje} cigarros acima da meta
+                  </p>
+                </div>
+                <p className="text-lg font-bold text-rose-400">R$ {valorExtrapoladoHoje}</p>
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-3.5">
+                <p className="text-xs text-zinc-400">Economia acumulada</p>
+                <p className="text-xl font-bold mt-1 text-emerald-400">R$ {economiaAcumulada}</p>
+                <p className="text-xs text-zinc-500 mt-0.5">
+                  {totalCigarrosPoupadosAcumulados} poupados desde o início
+                </p>
+              </div>
+
+              <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-3.5">
+                <p className="text-xs text-zinc-400">Gasto acumulado</p>
+                <p className="text-xl font-bold mt-1 text-amber-300">R$ {gastoAcumulado}</p>
+                <p className="text-xs text-zinc-500 mt-0.5">
+                  {totalCigarrosAcumulados} fumados desde o início
+                </p>
+              </div>
             </div>
-            <div className="rounded-lg bg-zinc-900/70 border border-zinc-800/80 p-2">
-              <p className="text-[11px] text-zinc-400">Melhor dia</p>
-              <p className="text-sm font-bold text-emerald-300 mt-0.5">{melhorDia30}</p>
+
+            <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-xs font-semibold text-zinc-200">Super sequência da semana</p>
+                  <p className="text-xs text-zinc-500">
+                    {semana.diasBatidos} {semana.diasBatidos === 1 ? 'dia' : 'dias'} dentro da meta (
+                    {metaDiaria}/dia)
+                  </p>
+                </div>
+                <span className="text-xs font-bold px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                  {semana.sequenciaAtual}d seguidos
+                </span>
+              </div>
+
+              <div className="grid grid-cols-7 gap-1.5 text-center">
+                {semana.dias.map((d) => (
+                  <div
+                    key={d.iso}
+                    className={`rounded-lg py-2 px-1 border text-xs ${
+                      d.isFuturo || d.semDados
+                        ? 'bg-zinc-900/40 border-zinc-800/60 text-zinc-600'
+                        : d.bateuMeta
+                        ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                        : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+                    } ${d.isHoje ? 'ring-1 ring-zinc-300' : ''}`}
+                  >
+                    <div className="text-[10px] font-medium">{d.label}</div>
+                    <div className="font-bold mt-0.5">{d.isFuturo || d.semDados ? '—' : d.qtd}</div>
+                  </div>
+                ))}
+              </div>
             </div>
-          </div>
-        </div>
 
-        <div className="flex gap-3">
-          <button
-            type="button"
-            onClick={() => alterarQuantidade(-1)}
-            disabled={salvando || qtdHoje === 0}
-            className="flex-1 rounded-xl bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 py-3 font-semibold text-sm transition"
-          >
-            -1 Corrigir
-          </button>
+            <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-4 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-semibold text-zinc-200">Evolução (últimos 30 dias)</p>
+                <span className="text-[11px] text-zinc-500">
+                  {diasRegistradosCount}{' '}
+                  {diasRegistradosCount === 1 ? 'dia registado' : 'dias registados'}
+                </span>
+              </div>
 
-          <button
-            type="button"
-            onClick={() => alterarQuantidade(1)}
-            disabled={salvando}
-            className="flex-1 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 py-3 font-semibold text-sm transition"
-          >
-            +1 Registar
-          </button>
-        </div>
-
-        <div className="border-t border-zinc-800 pt-4 space-y-3">
-          <button
-            type="button"
-            onClick={pedirApoioFissura}
-            disabled={carregandoFissura}
-            className="w-full rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-300 hover:bg-amber-500/25 py-2.5 text-sm font-semibold transition"
-          >
-            {carregandoFissura ? 'A chamar apoio...' : 'Estou com fissura'}
-          </button>
-
-          {mensagemFissura && (
-            <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-3.5 text-sm text-zinc-200 leading-relaxed">
-              {mensagemFissura}
+              <div className="grid grid-cols-3 gap-2 text-center">
+                <div className="rounded-lg bg-zinc-900/70 border border-zinc-800/80 p-2">
+                  <p className="text-[11px] text-zinc-400">Média/dia</p>
+                  <p className="text-sm font-bold text-zinc-100 mt-0.5">{mediaDiaria30}</p>
+                </div>
+                <div className="rounded-lg bg-zinc-900/70 border border-zinc-800/80 p-2">
+                  <p className="text-[11px] text-zinc-400">Na meta</p>
+                  <p className="text-sm font-bold text-emerald-400 mt-0.5">
+                    {diasNaMeta30}/{diasRegistradosCount}
+                  </p>
+                </div>
+                <div className="rounded-lg bg-zinc-900/70 border border-zinc-800/80 p-2">
+                  <p className="text-[11px] text-zinc-400">Melhor dia</p>
+                  <p className="text-sm font-bold text-emerald-300 mt-0.5">{melhorDia30}</p>
+                </div>
+              </div>
             </div>
-          )}
-        </div>
+
+            <div className="flex gap-3">
+              <button
+                type="button"
+                onClick={() => alterarQuantidade(-1)}
+                disabled={salvando || qtdHoje === 0}
+                className="flex-1 rounded-xl bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 py-3 font-semibold text-sm transition"
+              >
+                -1 Corrigir
+              </button>
+
+              <button
+                type="button"
+                onClick={() => alterarQuantidade(1)}
+                disabled={salvando}
+                className="flex-1 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 py-3 font-semibold text-sm transition"
+              >
+                +1 Registar
+              </button>
+            </div>
+
+            <div className="border-t border-zinc-800 pt-4 space-y-3">
+              <button
+                type="button"
+                onClick={pedirApoioFissura}
+                disabled={carregandoFissura}
+                className="w-full rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-300 hover:bg-amber-500/25 py-2.5 text-sm font-semibold transition"
+              >
+                {carregandoFissura ? 'A chamar apoio...' : 'Estou com fissura'}
+              </button>
+
+              {mensagemFissura && (
+                <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-3.5 text-sm text-zinc-200 leading-relaxed">
+                  {mensagemFissura}
+                </div>
+              )}
+            </div>
+          </>
+        )}
 
         {aviso && <p className="text-xs text-amber-400">{aviso}</p>}
       </div>
