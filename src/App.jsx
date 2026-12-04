@@ -647,6 +647,9 @@ export default function App() {
                       Sim, zerar tudo
                     </button>
                   </div>
+                  <p className="text-[11px] text-zinc-500 text-center pt-2 border-t border-zinc-800/70">
+                    Desenvolvido por Kaique Santana Pena
+                  </p>
                 </div>
               )}
             </div>
