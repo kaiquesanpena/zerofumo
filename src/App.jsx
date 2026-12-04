@@ -419,7 +419,7 @@ export default function App() {
     return (
       <div
         translate="no"
-        className="min-h-screen w-full overflow-x-hidden bg-zinc-950 text-zinc-100 flex items-center justify-center p-4"
+        className="min-h-screen w-full overflow-x-hidden bg-zinc-950 text-zinc-100 pt-20 pb-6 px-4 sm:p-6 flex flex-col items-center justify-start sm:justify-center"
       >
         <div className="w-full max-w-sm bg-zinc-900 border border-zinc-800 rounded-2xl p-6 space-y-4">
           <div className="flex items-center gap-3">
@@ -648,7 +648,7 @@ export default function App() {
   return (
     <div
       translate="no"
-      className="min-h-screen w-full overflow-x-hidden bg-zinc-950 text-zinc-100 p-4 flex flex-col items-center justify-center"
+      className="min-h-screen w-full overflow-x-hidden bg-zinc-950 text-zinc-100 pt-20 pb-6 px-4 sm:p-6 flex flex-col items-center justify-start sm:justify-center"
     >
       <div className="w-full max-w-md bg-zinc-900 border border-zinc-800 rounded-2xl p-6 space-y-6">
         <div className="flex items-center justify-between gap-2">
