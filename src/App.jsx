@@ -3,6 +3,7 @@ import { supabase } from './supabaseClient'
 
 const LIMITE_MENSAGENS_IA = 30
 const COOLDOWN_SEGUNDOS = 10
+const DURACAO_CRISE_SEGUNDOS = 180
 
 function obterDataLocalISO() {
   const agora = new Date()
@@ -18,6 +19,12 @@ function diasEntreISOs(inicioISO, fimISO) {
   const t1 = Date.UTC(a1, m1 - 1, d1)
   const t2 = Date.UTC(a2, m2 - 1, d2)
   return Math.max(0, Math.floor((t2 - t1) / 86400000))
+}
+
+function formatarTempo(segundos) {
+  const min = Math.floor(segundos / 60)
+  const seg = segundos % 60
+  return `${String(min).padStart(2, '0')}:${String(seg).padStart(2, '0')}`
 }
 
 const parseNum = (val, fallback) => {
@@ -127,6 +134,7 @@ export default function App() {
   const [modoRecuperacao, setModoRecuperacao] = useState(false)
   const [recuperacaoConcluida, setRecuperacaoConcluida] = useState(false)
   const [aviso, setAviso] = useState('')
+  const [feedbackAcao, setFeedbackAcao] = useState('')
 
   const [novaSenha, setNovaSenha] = useState('')
   const [confirmarNovaSenha, setConfirmarNovaSenha] = useState('')
@@ -163,6 +171,7 @@ export default function App() {
   const [bancoMensagensIA, setBancoMensagensIA] = useState([])
   const [indiceRotacao, setIndiceRotacao] = useState(0)
   const [cooldownRestante, setCooldownRestante] = useState(0)
+  const [tempoCrise, setTempoCrise] = useState(0)
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
@@ -206,6 +215,20 @@ export default function App() {
     }, 1000)
     return () => clearInterval(timer)
   }, [cooldownRestante])
+
+  useEffect(() => {
+    if (tempoCrise <= 0) return
+    const timer = setInterval(() => {
+      setTempoCrise((prev) => (prev > 1 ? prev - 1 : 0))
+    }, 1000)
+    return () => clearInterval(timer)
+  }, [tempoCrise])
+
+  useEffect(() => {
+    if (!feedbackAcao) return
+    const timer = setTimeout(() => setFeedbackAcao(''), 2200)
+    return () => clearTimeout(timer)
+  }, [feedbackAcao])
 
   async function carregarHistorico(userId) {
     const { data: listaRegistros, error: erroHist } = await supabase
@@ -370,6 +393,7 @@ export default function App() {
 
     await carregarHistorico(sessao.user.id)
     setSalvando(false)
+    setFeedbackAcao(delta > 0 ? '+1 registado hoje' : '-1 corrigido')
   }
 
   async function guardarPerfil(e) {
@@ -405,6 +429,7 @@ export default function App() {
     setPerfil(data)
     setMostrarConfig(false)
     setConfirmarReset(false)
+    setFeedbackAcao('Configurações salvas')
   }
 
   async function reiniciarContagem() {
@@ -428,6 +453,7 @@ export default function App() {
     setFumadosHoje(0)
     setConfirmarReset(false)
     setMostrarConfig(false)
+    setFeedbackAcao('Contagem reiniciada')
   }
 
   async function sair() {
@@ -600,6 +626,9 @@ export default function App() {
   const excedeuMeta = qtdHoje > metaDiaria
   const cigarrosExtrapoladosHoje = Math.max(0, qtdHoje - metaDiaria)
   const valorExtrapoladoHoje = (cigarrosExtrapoladosHoje * precoPorCigarro).toFixed(2)
+  const restantesHoje = Math.max(0, metaDiaria - qtdHoje)
+  const percentualMeta =
+    metaDiaria > 0 ? Math.min(100, Math.round((qtdHoje / metaDiaria) * 100)) : qtdHoje > 0 ? 100 : 0
 
   const totalCigarrosAcumulados = registros.reduce(
     (acc, item) => acc + parseNum(item.quantidade, 0),
@@ -698,7 +727,7 @@ export default function App() {
   return (
     <div
       translate="no"
-      className="min-h-screen w-full overflow-x-hidden bg-zinc-950 text-zinc-100 pt-20 pb-6 px-4 sm:p-6 flex flex-col items-center justify-start sm:justify-center"
+      className="min-h-screen w-full overflow-x-hidden bg-zinc-950 text-zinc-100 pt-20 pb-8 px-4 sm:p-6 flex flex-col items-center justify-start sm:justify-center"
     >
       <div className="w-full max-w-md bg-zinc-900 border border-zinc-800 rounded-2xl p-6 space-y-6">
         <div className="flex items-center justify-between gap-2">
@@ -713,6 +742,11 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2">
+            {feedbackAcao && !mostrarConfig && (
+              <span className="text-[11px] font-medium text-emerald-400 bg-emerald-500/10 border border-emerald-500/25 px-2 py-1 rounded-lg">
+                {feedbackAcao}
+              </span>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -934,6 +968,31 @@ export default function App() {
               </div>
             </div>
 
+            <div className="bg-zinc-950/90 border border-zinc-800 rounded-xl p-3.5 space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-medium text-zinc-300">
+                  {excedeuMeta
+                    ? `Excedeu a meta em ${cigarrosExtrapoladosHoje}`
+                    : `${restantesHoje} ${
+                        restantesHoje === 1 ? 'cigarro restante' : 'cigarros restantes'
+                      } na meta`}
+                </span>
+                <span className="text-zinc-500">{percentualMeta}%</span>
+              </div>
+              <div className="w-full h-2 rounded-full bg-zinc-800 overflow-hidden">
+                <div
+                  className={`h-full transition-all duration-300 ${
+                    excedeuMeta
+                      ? 'bg-rose-500'
+                      : percentualMeta >= 80
+                      ? 'bg-amber-400'
+                      : 'bg-emerald-500'
+                  }`}
+                  style={{ width: `${percentualMeta}%` }}
+                />
+              </div>
+            </div>
+
             {excedeuMeta && (
               <div className="bg-rose-950/40 border border-rose-500/40 rounded-xl p-3.5 flex items-center justify-between">
                 <div>
@@ -970,7 +1029,7 @@ export default function App() {
                   type="button"
                   onClick={() => alterarQuantidade(-1)}
                   disabled={salvando || qtdHoje === 0}
-                  className="flex-1 rounded-xl bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 py-3 font-semibold text-sm transition"
+                  className="flex-1 rounded-xl bg-zinc-800 hover:bg-zinc-700 active:scale-[0.99] disabled:opacity-40 py-3.5 font-semibold text-sm transition"
                 >
                   -1 Corrigir
                 </button>
@@ -979,7 +1038,7 @@ export default function App() {
                   type="button"
                   onClick={() => alterarQuantidade(1)}
                   disabled={salvando}
-                  className="flex-1 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 py-3 font-semibold text-sm transition"
+                  className="flex-1 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.99] text-zinc-950 py-3.5 font-semibold text-sm transition"
                 >
                   +1 Registar
                 </button>
@@ -989,7 +1048,7 @@ export default function App() {
                 type="button"
                 onClick={pedirApoioFissura}
                 disabled={carregandoFissura || cooldownRestante > 0}
-                className="w-full rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-300 hover:bg-amber-500/25 disabled:opacity-50 disabled:cursor-not-allowed py-3 text-sm font-semibold transition"
+                className="w-full rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-300 hover:bg-amber-500/25 active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed py-3 text-sm font-semibold transition"
               >
                 {carregandoFissura
                   ? 'A chamar apoio...'
@@ -1084,9 +1143,32 @@ export default function App() {
               {mensagemFissura}
             </p>
 
+            <div className="bg-zinc-950/80 border border-zinc-800 rounded-xl p-3 flex items-center justify-between gap-2">
+              <div>
+                <p className="text-xs font-medium text-zinc-300">Respiro de 3 minutos</p>
+                <p className="text-[11px] text-zinc-500">Segure até o pico baixar</p>
+              </div>
+              {tempoCrise > 0 ? (
+                <span className="text-sm font-mono font-bold text-amber-300 px-2.5 py-1 rounded-lg bg-amber-500/10 border border-amber-500/30">
+                  {formatarTempo(tempoCrise)}
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setTempoCrise(DURACAO_CRISE_SEGUNDOS)}
+                  className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 transition"
+                >
+                  Iniciar 3:00
+                </button>
+              )}
+            </div>
+
             <button
               type="button"
-              onClick={() => setPopupFissuraAberto(false)}
+              onClick={() => {
+                setPopupFissuraAberto(false)
+                setTempoCrise(0)
+              }}
               className="w-full rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold py-2.5 text-sm transition"
             >
               Entendido, vou resistir
