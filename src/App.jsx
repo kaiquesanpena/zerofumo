@@ -1,7 +1,13 @@
 import { useEffect, useState } from 'react'
 import { supabase } from './supabaseClient'
 
-const HOJE = new Date().toISOString().split('T')[0]
+function obterDataLocalISO() {
+  const agora = new Date()
+  const ano = agora.getFullYear()
+  const mes = String(agora.getMonth() + 1).padStart(2, '0')
+  const dia = String(agora.getDate()).padStart(2, '0')
+  return `${ano}-${mes}-${dia}`
+}
 
 const parseNum = (val, fallback) => {
   if (typeof val === 'number') return Number.isFinite(val) ? val : fallback
@@ -12,7 +18,68 @@ const parseNum = (val, fallback) => {
   return fallback
 }
 
+const FALLBACKS_FISSURA = [
+  'A fissura é só um pico rápido de química — em 3 minutos ela perde força. Puxa o ar devagar pelo nariz e solta pela boca.',
+  'Vai até a pia, toma um copo de água bem gelada e muda de ambiente por dois minutos. O impulso não manda em você.',
+  'Olha o quanto você já segurou hoje. Acender agora troca um ganho real por um alívio de poucos segundos.',
+  'Esfrega as mãos, solta os ombros e foca na próxima hora. Você não precisa vencer o mês inteiro agora — só os próximos minutos.',
+  'Fissura não é ordem, é aviso de hábito. Dá alguns passos longe de onde você costuma fumar e deixa a onda passar.',
+]
+
+function obterJanelaSemana(registrosLista, meta, hojeISO) {
+  const hojeDate = new Date()
+  const diaSemana = hojeDate.getDay() // 0 = dom, 1 = seg ... 6 = sáb
+  const diffParaSegunda = diaSemana === 0 ? -6 : 1 - diaSemana
+
+  const segunda = new Date(hojeDate)
+  segunda.setDate(hojeDate.getDate() + diffParaSegunda)
+
+  const mapaQtd = new Map(
+    registrosLista.map((r) => [String(r.data).slice(0, 10), parseNum(r.quantidade, 0)])
+  )
+
+  const labels = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom']
+  const dias = []
+
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(segunda)
+    d.setDate(segunda.getDate() + i)
+    const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+      d.getDate()
+    ).padStart(2, '0')}`
+    const isFuturo = iso > hojeISO
+    const qtd = mapaQtd.get(iso) ?? 0
+    const bateuMeta = !isFuturo && (mapaQtd.has(iso) || iso === hojeISO) && qtd <= meta
+
+    dias.push({
+      iso,
+      label: labels[i],
+      qtd,
+      bateuMeta,
+      isFuturo,
+      isHoje: iso === hojeISO,
+    })
+  }
+
+  const diasBatidos = dias.filter((d) => d.bateuMeta).length
+
+  let sequenciaAtual = 0
+  for (let i = dias.length - 1; i >= 0; i--) {
+    const item = dias[i]
+    if (item.isFuturo) continue
+    if (item.bateuMeta) {
+      sequenciaAtual++
+    } else if (!item.isHoje) {
+      break
+    }
+  }
+
+  return { dias, diasBatidos, sequenciaAtual }
+}
+
 export default function App() {
+  const HOJE = obterDataLocalISO()
+
   const [sessao, setSessao] = useState(null)
   const [carregando, setCarregando] = useState(true)
   const [email, setEmail] = useState('')
@@ -44,6 +111,7 @@ export default function App() {
 
   const [mensagemFissura, setMensagemFissura] = useState('')
   const [carregandoFissura, setCarregandoFissura] = useState(false)
+  const [ultimasMensagens, setUltimasMensagens] = useState([])
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
@@ -77,7 +145,7 @@ export default function App() {
 
     const seguros = listaRegistros ?? []
     setRegistros(seguros)
-    const hojeItem = seguros.find((item) => item.data === HOJE)
+    const hojeItem = seguros.find((item) => String(item.data).slice(0, 10) === HOJE)
     setFumadosHoje(parseNum(hojeItem?.quantidade, 0))
   }
 
@@ -233,33 +301,6 @@ export default function App() {
     setMostrarConfig(false)
   }
 
-  async function pedirApoioFissura() {
-    if (carregandoFissura) return
-    setCarregandoFissura(true)
-    setMensagemFissura('')
-    setAviso('')
-
-    const { data, error } = await supabase.functions.invoke('fissura-ia', {
-      body: {
-        economia: economiaHoje,
-        meta: metaDiaria,
-        fumadosHoje: qtdHoje,
-      },
-    })
-
-    setCarregandoFissura(false)
-
-    if (error) {
-      setMensagemFissura('Respira fundo por 2 minutos e bebe água gelada. Essa vontade vai passar.')
-      setAviso(`Aviso da função: ${error.message}`)
-      return
-    }
-
-    setMensagemFissura(
-      data?.mensagem || 'A fissura dura 3 minutos. Bebe água gelada agora e mantém o foco.'
-    )
-  }
-
   async function sair() {
     await supabase.auth.signOut()
   }
@@ -353,8 +394,53 @@ export default function App() {
   )
   const economiaAcumulada = (totalCigarrosPoupadosAcumulados * precoPorCigarro).toFixed(2)
 
+  const semana = obterJanelaSemana(registros, metaDiaria, HOJE)
+
+  async function pedirApoioFissura() {
+    if (carregandoFissura) return
+    setCarregandoFissura(true)
+    setAviso('')
+
+    const restantesParaMeta = Math.max(0, metaDiaria - qtdHoje)
+    const passouDaMeta = Math.max(0, qtdHoje - metaDiaria)
+
+    const { data, error } = await supabase.functions.invoke('fissura-ia', {
+      body: {
+        economia: economiaHoje,
+        economiaHoje,
+        economiaAcumulada,
+        meta: metaDiaria,
+        fumadosHoje: qtdHoje,
+        restantesParaMeta,
+        passouDaMeta,
+        sequenciaSemana: semana.sequenciaAtual,
+        ultimasMensagens,
+        variacaoSeed: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      },
+    })
+
+    setCarregandoFissura(false)
+
+    let textoFinal = data?.mensagem?.trim()
+
+    if (error || !textoFinal) {
+      const disponiveis = FALLBACKS_FISSURA.filter((m) => !ultimasMensagens.includes(m))
+      const pool = disponiveis.length > 0 ? disponiveis : FALLBACKS_FISSURA
+      textoFinal = pool[Math.floor(Math.random() * pool.length)]
+      if (error) {
+        setAviso(`Aviso da função: ${error.message}`)
+      }
+    }
+
+    setMensagemFissura(textoFinal)
+    setUltimasMensagens((prev) => [textoFinal, ...prev].slice(0, 5))
+  }
+
   return (
-    <div className="min-h-screen bg-zinc-950 text-zinc-100 p-4 flex flex-col items-center justify-center">
+    <div
+      translate="no"
+      className="min-h-screen bg-zinc-950 text-zinc-100 p-4 flex flex-col items-center justify-center"
+    >
       <div className="w-full max-w-md bg-zinc-900 border border-zinc-800 rounded-2xl p-6 space-y-6">
         <div className="flex items-center justify-between gap-2">
           <div>
@@ -532,6 +618,38 @@ export default function App() {
             <p className="text-xs text-zinc-500 mt-0.5">
               {totalCigarrosAcumulados} fumados desde o início
             </p>
+          </div>
+        </div>
+
+        <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-xs font-semibold text-zinc-200">Super sequência da semana</p>
+              <p className="text-xs text-zinc-500">
+                {semana.diasBatidos} de 7 dias dentro da meta ({metaDiaria}/dia)
+              </p>
+            </div>
+            <span className="text-xs font-bold px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+              {semana.sequenciaAtual}d seguidos
+            </span>
+          </div>
+
+          <div className="grid grid-cols-7 gap-1.5 text-center">
+            {semana.dias.map((d) => (
+              <div
+                key={d.iso}
+                className={`rounded-lg py-2 px-1 border text-xs ${
+                  d.isFuturo
+                    ? 'bg-zinc-900/40 border-zinc-800/60 text-zinc-600'
+                    : d.bateuMeta
+                    ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                    : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+                } ${d.isHoje ? 'ring-1 ring-zinc-300' : ''}`}
+              >
+                <div className="text-[10px] font-medium">{d.label}</div>
+                <div className="font-bold mt-0.5">{d.isFuturo ? '—' : d.qtd}</div>
+              </div>
+            ))}
           </div>
         </div>
 
