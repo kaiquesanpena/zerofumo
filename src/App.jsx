@@ -9,6 +9,14 @@ function obterDataLocalISO() {
   return `${ano}-${mes}-${dia}`
 }
 
+function diasEntreISOs(inicioISO, fimISO) {
+  const [a1, m1, d1] = inicioISO.split('-').map(Number)
+  const [a2, m2, d2] = fimISO.split('-').map(Number)
+  const t1 = Date.UTC(a1, m1 - 1, d1)
+  const t2 = Date.UTC(a2, m2 - 1, d2)
+  return Math.max(0, Math.floor((t2 - t1) / 86400000))
+}
+
 const parseNum = (val, fallback) => {
   if (typeof val === 'number') return Number.isFinite(val) ? val : fallback
   if (typeof val === 'string') {
@@ -47,17 +55,22 @@ function obterJanelaSemana(registrosLista, meta, hojeISO) {
     const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
       d.getDate()
     ).padStart(2, '0')}`
+
     const isFuturo = iso > hojeISO
+    const isHoje = iso === hojeISO
+    const temRegistro = mapaQtd.has(iso)
+    const semDados = !isFuturo && !temRegistro && !isHoje
     const qtd = mapaQtd.get(iso) ?? 0
-    const bateuMeta = !isFuturo && (mapaQtd.has(iso) || iso === hojeISO) && qtd <= meta
+    const bateuMeta = !isFuturo && !semDados && qtd <= meta
 
     dias.push({
       iso,
       label: labels[i],
       qtd,
       bateuMeta,
+      semDados,
       isFuturo,
-      isHoje: iso === hojeISO,
+      isHoje,
     })
   }
 
@@ -66,7 +79,7 @@ function obterJanelaSemana(registrosLista, meta, hojeISO) {
   let sequenciaAtual = 0
   for (let i = dias.length - 1; i >= 0; i--) {
     const item = dias[i]
-    if (item.isFuturo) continue
+    if (item.isFuturo || item.semDados) continue
     if (item.bateuMeta) {
       sequenciaAtual++
     } else if (!item.isHoje) {
@@ -92,7 +105,7 @@ export default function App() {
     cigarros_por_maco: 20,
     consumo_inicial: 20,
     meta_diaria: 10,
-    modo_parada: 'gradual',
+    modo_parada: 'fixa',
     reducao_semanal: 2,
     dias_ofensiva: 0,
   })
@@ -107,6 +120,8 @@ export default function App() {
     cigarros_por_maco: '20',
     consumo_inicial: '20',
     meta_diaria: '10',
+    modo_parada: 'fixa',
+    reducao_semanal: '2',
   })
 
   const [mensagemFissura, setMensagemFissura] = useState('')
@@ -170,7 +185,7 @@ export default function App() {
         cigarros_por_maco: 20,
         consumo_inicial: 20,
         meta_diaria: 10,
-        modo_parada: 'gradual',
+        modo_parada: 'fixa',
         reducao_semanal: 2,
         dias_ofensiva: 0,
       }
@@ -193,6 +208,8 @@ export default function App() {
       cigarros_por_maco: String(perfilAtual.cigarros_por_maco ?? 20),
       consumo_inicial: String(perfilAtual.consumo_inicial ?? 20),
       meta_diaria: String(perfilAtual.meta_diaria ?? 10),
+      modo_parada: perfilAtual.modo_parada || 'fixa',
+      reducao_semanal: String(perfilAtual.reducao_semanal ?? 2),
     })
 
     await carregarHistorico(userId)
@@ -255,6 +272,8 @@ export default function App() {
       cigarros_por_maco: Math.max(1, parseNum(formPerfil.cigarros_por_maco, 20)),
       consumo_inicial: Math.max(0, parseNum(formPerfil.consumo_inicial, 20)),
       meta_diaria: Math.max(0, parseNum(formPerfil.meta_diaria, 10)),
+      modo_parada: formPerfil.modo_parada === 'gradual' ? 'gradual' : 'fixa',
+      reducao_semanal: Math.max(1, parseNum(formPerfil.reducao_semanal, 2)),
     }
 
     setSalvando(true)
@@ -371,12 +390,30 @@ export default function App() {
   const precoMaco = parseNum(perfil?.preco_maco, 12)
   const cigarrosPorMaco = Math.max(1, parseNum(perfil?.cigarros_por_maco, 20))
   const consumoInicial = parseNum(perfil?.consumo_inicial, 20)
-  const metaDiaria = parseNum(perfil?.meta_diaria, 10)
+  const metaBase = parseNum(perfil?.meta_diaria, 10)
+  const modoGradual = perfil?.modo_parada === 'gradual'
+  const reducaoSemanal = Math.max(1, parseNum(perfil?.reducao_semanal, 2))
   const qtdHoje = parseNum(fumadosHoje, 0)
+
+  const primeiroRegistroISO =
+    registros.length > 0 ? String(registros[0].data).slice(0, 10) : HOJE
+  const semanasDecorridas = Math.floor(diasEntreISOs(primeiroRegistroISO, HOJE) / 7)
+  const metaDiaria = modoGradual
+    ? Math.max(0, metaBase - semanasDecorridas * reducaoSemanal)
+    : metaBase
 
   const precoPorCigarro = precoMaco / cigarrosPorMaco
   const cigarrosPoupadosHoje = Math.max(0, consumoInicial - qtdHoje)
   const economiaHoje = (cigarrosPoupadosHoje * precoPorCigarro).toFixed(2)
+
+  const subtituloEconomiaHoje =
+    cigarrosPoupadosHoje > 0
+      ? `${cigarrosPoupadosHoje} ${
+          cigarrosPoupadosHoje === 1 ? 'cigarro evitado' : 'cigarros evitados'
+        } hoje`
+      : qtdHoje === consumoInicial
+      ? 'Igual ao consumo anterior'
+      : 'Acima do consumo anterior'
 
   const excedeuMeta = qtdHoje > metaDiaria
   const cigarrosExtrapoladosHoje = Math.max(0, qtdHoje - metaDiaria)
@@ -395,6 +432,24 @@ export default function App() {
   const economiaAcumulada = (totalCigarrosPoupadosAcumulados * precoPorCigarro).toFixed(2)
 
   const semana = obterJanelaSemana(registros, metaDiaria, HOJE)
+
+  // Resumo dos últimos 30 dias registrados
+  const ultimos30 = registros.slice(-30)
+  const diasRegistradosCount = ultimos30.length
+  const mediaDiaria30 =
+    diasRegistradosCount > 0
+      ? (
+          ultimos30.reduce((acc, r) => acc + parseNum(r.quantidade, 0), 0) /
+          diasRegistradosCount
+        ).toFixed(1)
+      : '0.0'
+  const diasNaMeta30 = ultimos30.filter(
+    (r) => parseNum(r.quantidade, 0) <= metaDiaria
+  ).length
+  const melhorDia30 =
+    diasRegistradosCount > 0
+      ? Math.min(...ultimos30.map((r) => parseNum(r.quantidade, 0)))
+      : 0
 
   async function pedirApoioFissura() {
     if (carregandoFissura) return
@@ -500,7 +555,7 @@ export default function App() {
                 </label>
 
                 <label className="text-xs text-zinc-400 space-y-1">
-                  <span>Consumo inicial/dia</span>
+                  <span>Consumo anterior/dia</span>
                   <input
                     type="number"
                     min="0"
@@ -513,7 +568,7 @@ export default function App() {
                 </label>
 
                 <label className="text-xs text-zinc-400 space-y-1">
-                  <span>Meta diária</span>
+                  <span>Meta diária inicial</span>
                   <input
                     type="number"
                     min="0"
@@ -522,6 +577,33 @@ export default function App() {
                     className="w-full rounded-lg bg-zinc-900 border border-zinc-800 px-2.5 py-1.5 text-sm text-zinc-100"
                   />
                 </label>
+
+                <label className="text-xs text-zinc-400 space-y-1">
+                  <span>Modo da meta</span>
+                  <select
+                    value={formPerfil.modo_parada}
+                    onChange={(e) => setFormPerfil({ ...formPerfil, modo_parada: e.target.value })}
+                    className="w-full rounded-lg bg-zinc-900 border border-zinc-800 px-2.5 py-1.5 text-sm text-zinc-100"
+                  >
+                    <option value="fixa">Meta fixa</option>
+                    <option value="gradual">Redução gradual</option>
+                  </select>
+                </label>
+
+                {formPerfil.modo_parada === 'gradual' && (
+                  <label className="text-xs text-zinc-400 space-y-1">
+                    <span>Reduzir por semana</span>
+                    <input
+                      type="number"
+                      min="1"
+                      value={formPerfil.reducao_semanal}
+                      onChange={(e) =>
+                        setFormPerfil({ ...formPerfil, reducao_semanal: e.target.value })
+                      }
+                      className="w-full rounded-lg bg-zinc-900 border border-zinc-800 px-2.5 py-1.5 text-sm text-zinc-100"
+                    />
+                  </label>
+                )}
               </div>
 
               <button
@@ -581,13 +663,16 @@ export default function App() {
             >
               {qtdHoje}
             </p>
-            <p className="text-xs text-zinc-500 mt-1">Meta: {metaDiaria}</p>
+            <p className="text-xs text-zinc-500 mt-1">
+              Meta: {metaDiaria}
+              {modoGradual ? ` (-${reducaoSemanal}/sem)` : ''}
+            </p>
           </div>
 
           <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-4">
             <p className="text-xs text-zinc-400">Economia estimada hoje</p>
             <p className="text-3xl font-bold mt-1 text-emerald-400">R$ {economiaHoje}</p>
-            <p className="text-xs text-zinc-500 mt-1">{cigarrosPoupadosHoje} a menos que base</p>
+            <p className="text-xs text-zinc-500 mt-1">{subtituloEconomiaHoje}</p>
           </div>
         </div>
 
@@ -626,7 +711,8 @@ export default function App() {
             <div>
               <p className="text-xs font-semibold text-zinc-200">Super sequência da semana</p>
               <p className="text-xs text-zinc-500">
-                {semana.diasBatidos} de 7 dias dentro da meta ({metaDiaria}/dia)
+                {semana.diasBatidos} {semana.diasBatidos === 1 ? 'dia' : 'dias'} dentro da meta (
+                {metaDiaria}/dia)
               </p>
             </div>
             <span className="text-xs font-bold px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
@@ -639,7 +725,7 @@ export default function App() {
               <div
                 key={d.iso}
                 className={`rounded-lg py-2 px-1 border text-xs ${
-                  d.isFuturo
+                  d.isFuturo || d.semDados
                     ? 'bg-zinc-900/40 border-zinc-800/60 text-zinc-600'
                     : d.bateuMeta
                     ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
@@ -647,9 +733,35 @@ export default function App() {
                 } ${d.isHoje ? 'ring-1 ring-zinc-300' : ''}`}
               >
                 <div className="text-[10px] font-medium">{d.label}</div>
-                <div className="font-bold mt-0.5">{d.isFuturo ? '—' : d.qtd}</div>
+                <div className="font-bold mt-0.5">{d.isFuturo || d.semDados ? '—' : d.qtd}</div>
               </div>
             ))}
+          </div>
+        </div>
+
+        <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-4 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-semibold text-zinc-200">Evolução (últimos 30 dias)</p>
+            <span className="text-[11px] text-zinc-500">
+              {diasRegistradosCount} {diasRegistradosCount === 1 ? 'dia registado' : 'dias registados'}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2 text-center">
+            <div className="rounded-lg bg-zinc-900/70 border border-zinc-800/80 p-2">
+              <p className="text-[11px] text-zinc-400">Média/dia</p>
+              <p className="text-sm font-bold text-zinc-100 mt-0.5">{mediaDiaria30}</p>
+            </div>
+            <div className="rounded-lg bg-zinc-900/70 border border-zinc-800/80 p-2">
+              <p className="text-[11px] text-zinc-400">Na meta</p>
+              <p className="text-sm font-bold text-emerald-400 mt-0.5">
+                {diasNaMeta30}/{diasRegistradosCount}
+              </p>
+            </div>
+            <div className="rounded-lg bg-zinc-900/70 border border-zinc-800/80 p-2">
+              <p className="text-[11px] text-zinc-400">Melhor dia</p>
+              <p className="text-sm font-bold text-emerald-300 mt-0.5">{melhorDia30}</p>
+            </div>
           </div>
         </div>
 
