@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react'
 import { supabase } from './supabaseClient'
 
+const LIMITE_MENSAGENS_IA = 30
+const COOLDOWN_SEGUNDOS = 10
+
 function obterDataLocalISO() {
   const agora = new Date()
   const ano = agora.getFullYear()
@@ -27,11 +30,11 @@ const parseNum = (val, fallback) => {
 }
 
 const FALLBACKS_FISSURA = [
-  'A fissura é só um pico rápido de química — em 3 minutos ela perde força. Puxa o ar devagar pelo nariz e solta pela boca.',
-  'Vai até a pia, toma um copo de água bem gelada e muda de ambiente por dois minutos. O impulso não manda em você.',
-  'Olha o quanto você já segurou hoje. Acender agora troca um ganho real por um alívio de poucos segundos.',
-  'Esfrega as mãos, solta os ombros e foca na próxima hora. Você não precisa vencer o mês inteiro agora — só os próximos minutos.',
-  'Fissura não é ordem, é aviso de hábito. Dá alguns passos longe de onde você costuma fumar e deixa a onda passar.',
+  'Não acenda agora. A vontade de fumar é só um pico rápido de química — em 3 minutos ela perde força. Puxa o ar devagar pelo nariz e solta pela boca.',
+  'Segura firme e não fuma agora: vai até a pia, toma um copo de água bem gelada e muda de ambiente por dois minutos.',
+  'Não ceda a esse impulso. Olha o quanto você já segurou hoje — acender agora troca um ganho real por um alívio de poucos segundos.',
+  'Respira fundo e não fuma agora: esfrega as mãos, solta os ombros e foca na próxima hora.',
+  'Você não precisa fumar agora. Dá alguns passos longe de onde você costuma fumar, bebe água e deixa essa onda passar.',
 ]
 
 function obterJanelaSemana(registrosLista, meta, hojeISO) {
@@ -155,8 +158,11 @@ export default function App() {
   })
 
   const [mensagemFissura, setMensagemFissura] = useState('')
+  const [popupFissuraAberto, setPopupFissuraAberto] = useState(false)
   const [carregandoFissura, setCarregandoFissura] = useState(false)
-  const [ultimasMensagens, setUltimasMensagens] = useState([])
+  const [bancoMensagensIA, setBancoMensagensIA] = useState([])
+  const [indiceRotacao, setIndiceRotacao] = useState(0)
+  const [cooldownRestante, setCooldownRestante] = useState(0)
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
@@ -178,7 +184,28 @@ export default function App() {
   useEffect(() => {
     if (!sessao?.user) return
     carregarDados(sessao.user.id)
+
+    try {
+      const chaveCache = `zerofumo_mensagens_ia_${sessao.user.id}`
+      const salvo = localStorage.getItem(chaveCache)
+      if (salvo) {
+        const lista = JSON.parse(salvo)
+        if (Array.isArray(lista)) {
+          setBancoMensagensIA(lista.slice(0, LIMITE_MENSAGENS_IA))
+        }
+      }
+    } catch {
+      // ignora erro de leitura do localStorage
+    }
   }, [sessao])
+
+  useEffect(() => {
+    if (cooldownRestante <= 0) return
+    const timer = setInterval(() => {
+      setCooldownRestante((prev) => (prev > 1 ? prev - 1 : 0))
+    }, 1000)
+    return () => clearInterval(timer)
+  }, [cooldownRestante])
 
   async function carregarHistorico(userId) {
     const { data: listaRegistros, error: erroHist } = await supabase
@@ -606,9 +633,19 @@ export default function App() {
       : 0
 
   async function pedirApoioFissura() {
-    if (carregandoFissura) return
-    setCarregandoFissura(true)
+    if (carregandoFissura || cooldownRestante > 0) return
     setAviso('')
+    setCooldownRestante(COOLDOWN_SEGUNDOS)
+
+    if (bancoMensagensIA.length >= LIMITE_MENSAGENS_IA) {
+      const proximaIdx = indiceRotacao % bancoMensagensIA.length
+      setMensagemFissura(bancoMensagensIA[proximaIdx])
+      setIndiceRotacao(proximaIdx + 1)
+      setPopupFissuraAberto(true)
+      return
+    }
+
+    setCarregandoFissura(true)
 
     const restantesParaMeta = Math.max(0, metaDiaria - qtdHoje)
     const passouDaMeta = Math.max(0, qtdHoje - metaDiaria)
@@ -623,26 +660,39 @@ export default function App() {
         restantesParaMeta,
         passouDaMeta,
         sequenciaSemana: semana.sequenciaAtual,
-        ultimasMensagens,
+        ultimasMensagens: bancoMensagensIA.slice(-5),
         variacaoSeed: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       },
     })
 
     setCarregandoFissura(false)
 
-    let textoFinal = data?.mensagem?.trim()
+    const textoIA = data?.mensagem?.trim()
 
-    if (error || !textoFinal) {
-      const disponiveis = FALLBACKS_FISSURA.filter((m) => !ultimasMensagens.includes(m))
-      const pool = disponiveis.length > 0 ? disponiveis : FALLBACKS_FISSURA
-      textoFinal = pool[Math.floor(Math.random() * pool.length)]
-      if (error) {
-        setAviso(`Aviso da função: ${error.message}`)
+    if (!error && textoIA) {
+      setMensagemFissura(textoIA)
+      setPopupFissuraAberto(true)
+      if (!bancoMensagensIA.includes(textoIA)) {
+        const atualizadas = [...bancoMensagensIA, textoIA].slice(0, LIMITE_MENSAGENS_IA)
+        setBancoMensagensIA(atualizadas)
+        try {
+          localStorage.setItem(
+            `zerofumo_mensagens_ia_${sessao.user.id}`,
+            JSON.stringify(atualizadas)
+          )
+        } catch {
+          // ignora erro de armazenamento
+        }
       }
+      return
     }
 
-    setMensagemFissura(textoFinal)
-    setUltimasMensagens((prev) => [textoFinal, ...prev].slice(0, 5))
+    const pool = bancoMensagensIA.length > 0 ? bancoMensagensIA : FALLBACKS_FISSURA
+    const disponiveis = pool.filter((m) => m !== mensagemFissura)
+    const listaEscolha = disponiveis.length > 0 ? disponiveis : pool
+    const textoFallback = listaEscolha[Math.floor(Math.random() * listaEscolha.length)]
+    setMensagemFissura(textoFallback)
+    setPopupFissuraAberto(true)
   }
 
   return (
@@ -994,27 +1044,56 @@ export default function App() {
               </button>
             </div>
 
-            <div className="border-t border-zinc-800 pt-4 space-y-3">
+            <div className="border-t border-zinc-800 pt-4">
               <button
                 type="button"
                 onClick={pedirApoioFissura}
-                disabled={carregandoFissura}
-                className="w-full rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-300 hover:bg-amber-500/25 py-2.5 text-sm font-semibold transition"
+                disabled={carregandoFissura || cooldownRestante > 0}
+                className="w-full rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-300 hover:bg-amber-500/25 disabled:opacity-50 disabled:cursor-not-allowed py-2.5 text-sm font-semibold transition"
               >
-                {carregandoFissura ? 'A chamar apoio...' : 'Estou com fissura'}
+                {carregandoFissura
+                  ? 'A chamar apoio...'
+                  : cooldownRestante > 0
+                  ? `Aguarde ${cooldownRestante}s...`
+                  : 'Estou com vontade de fumar'}
               </button>
-
-              {mensagemFissura && (
-                <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-3.5 text-sm text-zinc-200 leading-relaxed">
-                  {mensagemFissura}
-                </div>
-              )}
             </div>
           </>
         )}
 
         {aviso && <p className="text-xs text-amber-400">{aviso}</p>}
       </div>
+
+      {popupFissuraAberto && mensagemFissura && (
+        <div
+          onClick={() => setPopupFissuraAberto(false)}
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm bg-zinc-900 border border-amber-500/40 rounded-2xl p-6 space-y-4 shadow-2xl"
+          >
+            <div className="space-y-1">
+              <span className="inline-block text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-rose-500/15 text-rose-300 border border-rose-500/30">
+                Não fume agora
+              </span>
+              <h2 className="text-lg font-bold text-zinc-100">A vontade vai passar</h2>
+            </div>
+
+            <p className="text-sm text-zinc-200 leading-relaxed bg-zinc-950 border border-zinc-800 rounded-xl p-4">
+              {mensagemFissura}
+            </p>
+
+            <button
+              type="button"
+              onClick={() => setPopupFissuraAberto(false)}
+              className="w-full rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold py-2.5 text-sm transition"
+            >
+              Entendido, vou resistir
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
