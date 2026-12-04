@@ -433,7 +433,6 @@ export default function App() {
 
   const semana = obterJanelaSemana(registros, metaDiaria, HOJE)
 
-  // Resumo dos últimos 30 dias registrados
   const ultimos30 = registros.slice(-30)
   const diasRegistradosCount = ultimos30.length
   const mediaDiaria30 =
@@ -647,12 +646,13 @@ export default function App() {
                       Sim, zerar tudo
                     </button>
                   </div>
-                  <p className="text-[11px] text-zinc-500 text-center pt-2 border-t border-zinc-800/70">
-                    Desenvolvido por Kaique Santana Pena
-                  </p>
                 </div>
               )}
             </div>
+
+            <p className="text-[11px] text-zinc-500 text-center pt-2 border-t border-zinc-800/70">
+              Desenvolvido por Kaique Santana Pena
+            </p>
           </div>
         )}
 
