@@ -1,0 +1,579 @@
+import { useEffect, useState } from 'react'
+import { supabase } from './supabaseClient'
+
+const HOJE = new Date().toISOString().split('T')[0]
+
+const parseNum = (val, fallback) => {
+  if (typeof val === 'number') return Number.isFinite(val) ? val : fallback
+  if (typeof val === 'string') {
+    const limpo = Number(val.replace(',', '.').trim())
+    return Number.isFinite(limpo) ? limpo : fallback
+  }
+  return fallback
+}
+
+export default function App() {
+  const [sessao, setSessao] = useState(null)
+  const [carregando, setCarregando] = useState(true)
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [modoCadastro, setModoCadastro] = useState(false)
+  const [aviso, setAviso] = useState('')
+
+  const [perfil, setPerfil] = useState({
+    preco_maco: 12,
+    cigarros_por_maco: 20,
+    consumo_inicial: 20,
+    meta_diaria: 10,
+    modo_parada: 'gradual',
+    reducao_semanal: 2,
+    dias_ofensiva: 0,
+  })
+  const [registros, setRegistros] = useState([])
+  const [fumadosHoje, setFumadosHoje] = useState(0)
+  const [salvando, setSalvando] = useState(false)
+  const [confirmarReset, setConfirmarReset] = useState(false)
+
+  const [mostrarConfig, setMostrarConfig] = useState(false)
+  const [formPerfil, setFormPerfil] = useState({
+    preco_maco: '12',
+    cigarros_por_maco: '20',
+    consumo_inicial: '20',
+    meta_diaria: '10',
+  })
+
+  const [mensagemFissura, setMensagemFissura] = useState('')
+  const [carregandoFissura, setCarregandoFissura] = useState(false)
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => {
+      setSessao(data.session ?? null)
+      setCarregando(false)
+    })
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_evento, novaSessao) => {
+      setSessao(novaSessao ?? null)
+    })
+
+    return () => listener.subscription.unsubscribe()
+  }, [])
+
+  useEffect(() => {
+    if (!sessao?.user) return
+    carregarDados(sessao.user.id)
+  }, [sessao])
+
+  async function carregarHistorico(userId) {
+    const { data: listaRegistros, error: erroHist } = await supabase
+      .from('registros')
+      .select('data, quantidade')
+      .eq('user_id', userId)
+      .order('data', { ascending: true })
+
+    if (erroHist) {
+      setAviso(`Erro ao ler histórico: ${erroHist.message}`)
+      return
+    }
+
+    const seguros = listaRegistros ?? []
+    setRegistros(seguros)
+    const hojeItem = seguros.find((item) => item.data === HOJE)
+    setFumadosHoje(parseNum(hojeItem?.quantidade, 0))
+  }
+
+  async function carregarDados(userId) {
+    setAviso('')
+
+    let { data: perfilAtual, error: erroPerfil } = await supabase
+      .from('perfis')
+      .select('*')
+      .eq('id', userId)
+      .maybeSingle()
+
+    if (erroPerfil) {
+      setAviso(`Erro ao ler perfil: ${erroPerfil.message}`)
+      return
+    }
+
+    if (!perfilAtual) {
+      const novoPerfil = {
+        id: userId,
+        preco_maco: 12,
+        cigarros_por_maco: 20,
+        consumo_inicial: 20,
+        meta_diaria: 10,
+        modo_parada: 'gradual',
+        reducao_semanal: 2,
+        dias_ofensiva: 0,
+      }
+      const { data: inserido, error } = await supabase
+        .from('perfis')
+        .insert(novoPerfil)
+        .select()
+        .single()
+
+      if (error) {
+        setAviso(`Erro ao criar perfil: ${error.message}`)
+        return
+      }
+      perfilAtual = inserido
+    }
+
+    setPerfil(perfilAtual)
+    setFormPerfil({
+      preco_maco: String(perfilAtual.preco_maco ?? 12),
+      cigarros_por_maco: String(perfilAtual.cigarros_por_maco ?? 20),
+      consumo_inicial: String(perfilAtual.consumo_inicial ?? 20),
+      meta_diaria: String(perfilAtual.meta_diaria ?? 10),
+    })
+
+    await carregarHistorico(userId)
+  }
+
+  async function autenticar(e) {
+    e.preventDefault()
+    setAviso('')
+    setSalvando(true)
+
+    const acao = modoCadastro
+      ? supabase.auth.signUp({ email, password })
+      : supabase.auth.signInWithPassword({ email, password })
+
+    const { error } = await acao
+    setSalvando(false)
+
+    if (error) {
+      setAviso(error.message)
+      return
+    }
+
+    if (modoCadastro) {
+      setAviso('Conta criada. Se o Supabase exigir confirmação por e-mail, verifica a caixa de entrada.')
+    }
+  }
+
+  async function alterarQuantidade(delta) {
+    if (!sessao?.user || salvando) return
+    const novaQtd = Math.max(0, fumadosHoje + delta)
+    setSalvando(true)
+    setAviso('')
+
+    const { error } = await supabase.from('registros').upsert(
+      {
+        user_id: sessao.user.id,
+        data: HOJE,
+        quantidade: novaQtd,
+      },
+      { onConflict: 'user_id,data' }
+    )
+
+    if (error) {
+      setSalvando(false)
+      setAviso(`Erro ao guardar registo: ${error.message}`)
+      return
+    }
+
+    await carregarHistorico(sessao.user.id)
+    setSalvando(false)
+  }
+
+  async function guardarPerfil(e) {
+    e.preventDefault()
+    if (!sessao?.user || salvando) return
+
+    const atualizado = {
+      id: sessao.user.id,
+      preco_maco: Math.max(0, parseNum(formPerfil.preco_maco, 12)),
+      cigarros_por_maco: Math.max(1, parseNum(formPerfil.cigarros_por_maco, 20)),
+      consumo_inicial: Math.max(0, parseNum(formPerfil.consumo_inicial, 20)),
+      meta_diaria: Math.max(0, parseNum(formPerfil.meta_diaria, 10)),
+    }
+
+    setSalvando(true)
+    setAviso('')
+
+    const { data, error } = await supabase
+      .from('perfis')
+      .upsert(atualizado, { onConflict: 'id' })
+      .select()
+      .single()
+
+    setSalvando(false)
+
+    if (error) {
+      setAviso(`Erro ao guardar perfil: ${error.message}`)
+      return
+    }
+
+    setPerfil(data)
+    setMostrarConfig(false)
+    setConfirmarReset(false)
+  }
+
+  async function reiniciarContagem() {
+    if (!sessao?.user || salvando) return
+    setSalvando(true)
+    setAviso('')
+
+    const { error } = await supabase
+      .from('registros')
+      .delete()
+      .eq('user_id', sessao.user.id)
+
+    setSalvando(false)
+
+    if (error) {
+      setAviso(`Erro ao reiniciar contagem: ${error.message}`)
+      return
+    }
+
+    setRegistros([])
+    setFumadosHoje(0)
+    setConfirmarReset(false)
+    setMostrarConfig(false)
+  }
+
+  async function pedirApoioFissura() {
+    if (carregandoFissura) return
+    setCarregandoFissura(true)
+    setMensagemFissura('')
+    setAviso('')
+
+    const { data, error } = await supabase.functions.invoke('fissura-ia', {
+      body: {
+        economia: economiaHoje,
+        meta: metaDiaria,
+        fumadosHoje: qtdHoje,
+      },
+    })
+
+    setCarregandoFissura(false)
+
+    if (error) {
+      setMensagemFissura('Respira fundo por 2 minutos e bebe água gelada. Essa vontade vai passar.')
+      setAviso(`Aviso da função: ${error.message}`)
+      return
+    }
+
+    setMensagemFissura(
+      data?.mensagem || 'A fissura dura 3 minutos. Bebe água gelada agora e mantém o foco.'
+    )
+  }
+
+  async function sair() {
+    await supabase.auth.signOut()
+  }
+
+  if (carregando) {
+    return (
+      <div className="min-h-screen bg-zinc-950 text-zinc-100 flex items-center justify-center">
+        A carregar...
+      </div>
+    )
+  }
+
+  if (!sessao) {
+    return (
+      <div className="min-h-screen bg-zinc-950 text-zinc-100 flex items-center justify-center p-4">
+        <form
+          onSubmit={autenticar}
+          className="w-full max-w-sm bg-zinc-900 border border-zinc-800 rounded-2xl p-6 space-y-4"
+        >
+          <h1 className="text-xl font-bold">ZeroFumo</h1>
+          <p className="text-sm text-zinc-400">
+            {modoCadastro ? 'Cria a tua conta para guardar o progresso.' : 'Entra na tua conta.'}
+          </p>
+
+          <input
+            type="email"
+            required
+            placeholder="E-mail"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            className="w-full rounded-xl bg-zinc-950 border border-zinc-800 px-3 py-2 text-sm outline-none focus:border-emerald-500"
+          />
+
+          <input
+            type="password"
+            required
+            placeholder="Senha"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            className="w-full rounded-xl bg-zinc-950 border border-zinc-800 px-3 py-2 text-sm outline-none focus:border-emerald-500"
+          />
+
+          {aviso && <p className="text-xs text-amber-400">{aviso}</p>}
+
+          <button
+            type="submit"
+            disabled={salvando}
+            className="w-full rounded-xl bg-emerald-500 text-zinc-950 font-semibold py-2.5 text-sm hover:bg-emerald-400 transition"
+          >
+            {salvando ? 'A aguardar...' : modoCadastro ? 'Criar conta' : 'Entrar'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setModoCadastro(!modoCadastro)
+              setAviso('')
+            }}
+            className="w-full text-xs text-zinc-400 hover:text-zinc-200"
+          >
+            {modoCadastro ? 'Já tenho conta — Entrar' : 'Ainda não tenho conta — Cadastrar'}
+          </button>
+        </form>
+      </div>
+    )
+  }
+
+  const precoMaco = parseNum(perfil?.preco_maco, 12)
+  const cigarrosPorMaco = Math.max(1, parseNum(perfil?.cigarros_por_maco, 20))
+  const consumoInicial = parseNum(perfil?.consumo_inicial, 20)
+  const metaDiaria = parseNum(perfil?.meta_diaria, 10)
+  const qtdHoje = parseNum(fumadosHoje, 0)
+
+  const precoPorCigarro = precoMaco / cigarrosPorMaco
+  const cigarrosPoupadosHoje = Math.max(0, consumoInicial - qtdHoje)
+  const economiaHoje = (cigarrosPoupadosHoje * precoPorCigarro).toFixed(2)
+
+  const excedeuMeta = qtdHoje > metaDiaria
+  const cigarrosExtrapoladosHoje = Math.max(0, qtdHoje - metaDiaria)
+  const valorExtrapoladoHoje = (cigarrosExtrapoladosHoje * precoPorCigarro).toFixed(2)
+
+  const totalCigarrosAcumulados = registros.reduce(
+    (acc, item) => acc + parseNum(item.quantidade, 0),
+    0
+  )
+  const gastoAcumulado = (totalCigarrosAcumulados * precoPorCigarro).toFixed(2)
+
+  const totalCigarrosPoupadosAcumulados = registros.reduce(
+    (acc, item) => acc + Math.max(0, consumoInicial - parseNum(item.quantidade, 0)),
+    0
+  )
+  const economiaAcumulada = (totalCigarrosPoupadosAcumulados * precoPorCigarro).toFixed(2)
+
+  return (
+    <div className="min-h-screen bg-zinc-950 text-zinc-100 p-4 flex flex-col items-center justify-center">
+      <div className="w-full max-w-md bg-zinc-900 border border-zinc-800 rounded-2xl p-6 space-y-6">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h1 className="text-xl font-bold">ZeroFumo</h1>
+            <p className="text-xs text-zinc-400">Hoje: {HOJE}</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setMostrarConfig(!mostrarConfig)
+                setConfirmarReset(false)
+              }}
+              className="text-xs text-zinc-300 hover:text-white border border-zinc-800 px-3 py-1.5 rounded-lg"
+            >
+              {mostrarConfig ? 'Fechar' : 'Perfil'}
+            </button>
+            <button
+              type="button"
+              onClick={sair}
+              className="text-xs text-zinc-400 hover:text-zinc-200 border border-zinc-800 px-3 py-1.5 rounded-lg"
+            >
+              Sair
+            </button>
+          </div>
+        </div>
+
+        {mostrarConfig && (
+          <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-4 space-y-4">
+            <form onSubmit={guardarPerfil} className="space-y-3">
+              <p className="text-xs font-semibold text-zinc-300">Configurar base e meta</p>
+
+              <div className="grid grid-cols-2 gap-3">
+                <label className="text-xs text-zinc-400 space-y-1">
+                  <span>Preço do maço (R$)</span>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={formPerfil.preco_maco}
+                    onChange={(e) => setFormPerfil({ ...formPerfil, preco_maco: e.target.value })}
+                    className="w-full rounded-lg bg-zinc-900 border border-zinc-800 px-2.5 py-1.5 text-sm text-zinc-100"
+                  />
+                </label>
+
+                <label className="text-xs text-zinc-400 space-y-1">
+                  <span>Cigarros por maço</span>
+                  <input
+                    type="number"
+                    min="1"
+                    value={formPerfil.cigarros_por_maco}
+                    onChange={(e) =>
+                      setFormPerfil({ ...formPerfil, cigarros_por_maco: e.target.value })
+                    }
+                    className="w-full rounded-lg bg-zinc-900 border border-zinc-800 px-2.5 py-1.5 text-sm text-zinc-100"
+                  />
+                </label>
+
+                <label className="text-xs text-zinc-400 space-y-1">
+                  <span>Consumo inicial/dia</span>
+                  <input
+                    type="number"
+                    min="0"
+                    value={formPerfil.consumo_inicial}
+                    onChange={(e) =>
+                      setFormPerfil({ ...formPerfil, consumo_inicial: e.target.value })
+                    }
+                    className="w-full rounded-lg bg-zinc-900 border border-zinc-800 px-2.5 py-1.5 text-sm text-zinc-100"
+                  />
+                </label>
+
+                <label className="text-xs text-zinc-400 space-y-1">
+                  <span>Meta diária</span>
+                  <input
+                    type="number"
+                    min="0"
+                    value={formPerfil.meta_diaria}
+                    onChange={(e) => setFormPerfil({ ...formPerfil, meta_diaria: e.target.value })}
+                    className="w-full rounded-lg bg-zinc-900 border border-zinc-800 px-2.5 py-1.5 text-sm text-zinc-100"
+                  />
+                </label>
+              </div>
+
+              <button
+                type="submit"
+                disabled={salvando}
+                className="w-full rounded-xl bg-zinc-100 text-zinc-950 font-semibold py-2 text-xs hover:bg-white transition"
+              >
+                {salvando ? 'A guardar...' : 'Guardar configuração'}
+              </button>
+            </form>
+
+            <div className="border-t border-zinc-800 pt-3 space-y-2">
+              {!confirmarReset ? (
+                <button
+                  type="button"
+                  onClick={() => setConfirmarReset(true)}
+                  disabled={salvando}
+                  className="w-full rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 hover:bg-rose-500/20 py-2 text-xs font-semibold transition"
+                >
+                  Reiniciar contagem
+                </button>
+              ) : (
+                <div className="space-y-2">
+                  <p className="text-xs text-rose-300">
+                    Isso apaga todos os registos diários e zera o acumulado. Confirma?
+                  </p>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmarReset(false)}
+                      className="flex-1 rounded-lg bg-zinc-800 py-1.5 text-xs text-zinc-300"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={reiniciarContagem}
+                      disabled={salvando}
+                      className="flex-1 rounded-lg bg-rose-500 py-1.5 text-xs font-semibold text-zinc-950"
+                    >
+                      Sim, zerar tudo
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        <div className="grid grid-cols-2 gap-3">
+          <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-4">
+            <p className="text-xs text-zinc-400">Fumados hoje</p>
+            <p
+              className={`text-3xl font-bold mt-1 ${
+                excedeuMeta ? 'text-rose-400' : 'text-emerald-400'
+              }`}
+            >
+              {qtdHoje}
+            </p>
+            <p className="text-xs text-zinc-500 mt-1">Meta: {metaDiaria}</p>
+          </div>
+
+          <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-4">
+            <p className="text-xs text-zinc-400">Economia estimada hoje</p>
+            <p className="text-3xl font-bold mt-1 text-emerald-400">R$ {economiaHoje}</p>
+            <p className="text-xs text-zinc-500 mt-1">{cigarrosPoupadosHoje} a menos que base</p>
+          </div>
+        </div>
+
+        {excedeuMeta && (
+          <div className="bg-rose-950/40 border border-rose-500/40 rounded-xl p-3.5 flex items-center justify-between">
+            <div>
+              <p className="text-xs font-semibold text-rose-300">Meta extrapolada hoje</p>
+              <p className="text-xs text-rose-200/80">
+                +{cigarrosExtrapoladosHoje} cigarros acima da meta
+              </p>
+            </div>
+            <p className="text-lg font-bold text-rose-400">R$ {valorExtrapoladoHoje}</p>
+          </div>
+        )}
+
+        <div className="grid grid-cols-2 gap-3">
+          <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-3.5">
+            <p className="text-xs text-zinc-400">Economia acumulada</p>
+            <p className="text-xl font-bold mt-1 text-emerald-400">R$ {economiaAcumulada}</p>
+            <p className="text-xs text-zinc-500 mt-0.5">
+              {totalCigarrosPoupadosAcumulados} poupados desde o início
+            </p>
+          </div>
+
+          <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-3.5">
+            <p className="text-xs text-zinc-400">Gasto acumulado</p>
+            <p className="text-xl font-bold mt-1 text-amber-300">R$ {gastoAcumulado}</p>
+            <p className="text-xs text-zinc-500 mt-0.5">
+              {totalCigarrosAcumulados} fumados desde o início
+            </p>
+          </div>
+        </div>
+
+        <div className="flex gap-3">
+          <button
+            type="button"
+            onClick={() => alterarQuantidade(-1)}
+            disabled={salvando || qtdHoje === 0}
+            className="flex-1 rounded-xl bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 py-3 font-semibold text-sm transition"
+          >
+            -1 Corrigir
+          </button>
+
+          <button
+            type="button"
+            onClick={() => alterarQuantidade(1)}
+            disabled={salvando}
+            className="flex-1 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 py-3 font-semibold text-sm transition"
+          >
+            +1 Registar
+          </button>
+        </div>
+
+        <div className="border-t border-zinc-800 pt-4 space-y-3">
+          <button
+            type="button"
+            onClick={pedirApoioFissura}
+            disabled={carregandoFissura}
+            className="w-full rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-300 hover:bg-amber-500/25 py-2.5 text-sm font-semibold transition"
+          >
+            {carregandoFissura ? 'A chamar apoio...' : 'Estou com fissura'}
+          </button>
+
+          {mensagemFissura && (
+            <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-3.5 text-sm text-zinc-200 leading-relaxed">
+              {mensagemFissura}
+            </div>
+          )}
+        </div>
+
+        {aviso && <p className="text-xs text-amber-400">{aviso}</p>}
+      </div>
+    </div>
+  )
+}
