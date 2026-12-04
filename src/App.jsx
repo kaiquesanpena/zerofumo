@@ -121,7 +121,14 @@ export default function App() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [modoCadastro, setModoCadastro] = useState(false)
+  const [modoRecuperacao, setModoRecuperacao] = useState(false)
+  const [recuperacaoConcluida, setRecuperacaoConcluida] = useState(false)
   const [aviso, setAviso] = useState('')
+
+  const [novaSenha, setNovaSenha] = useState('')
+  const [confirmarNovaSenha, setConfirmarNovaSenha] = useState('')
+  const [salvandoSenha, setSalvandoSenha] = useState(false)
+  const [avisoSenha, setAvisoSenha] = useState('')
 
   const [perfil, setPerfil] = useState({
     preco_maco: 12,
@@ -157,8 +164,12 @@ export default function App() {
       setCarregando(false)
     })
 
-    const { data: listener } = supabase.auth.onAuthStateChange((_evento, novaSessao) => {
+    const { data: listener } = supabase.auth.onAuthStateChange((evento, novaSessao) => {
       setSessao(novaSessao ?? null)
+      if (evento === 'PASSWORD_RECOVERY') {
+        setMostrarConfig(true)
+        setAvisoSenha('Link de recuperação verificado. Defina sua nova senha abaixo.')
+      }
     })
 
     return () => listener.subscription.unsubscribe()
@@ -258,6 +269,55 @@ export default function App() {
     if (modoCadastro) {
       setAviso('Conta criada. Se o Supabase exigir confirmação por e-mail, verifica a caixa de entrada.')
     }
+  }
+
+  async function enviarRecuperacaoSenha(e) {
+    e.preventDefault()
+    if (!email.trim() || salvando) return
+    setAviso('')
+    setRecuperacaoConcluida(false)
+    setSalvando(true)
+
+    const redirectTo = `${window.location.origin}/`
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo })
+    setSalvando(false)
+
+    if (error) {
+      setAviso(error.message)
+      return
+    }
+
+    setRecuperacaoConcluida(true)
+    setAviso('Enviamos um link de recuperação para o seu e-mail. Abra o link para definir a nova senha.')
+  }
+
+  async function alterarSenha(e) {
+    e.preventDefault()
+    if (!sessao?.user || salvandoSenha) return
+    setAvisoSenha('')
+
+    if (novaSenha.length < 6) {
+      setAvisoSenha('A nova senha deve ter pelo menos 6 caracteres.')
+      return
+    }
+
+    if (novaSenha !== confirmarNovaSenha) {
+      setAvisoSenha('As senhas não conferem.')
+      return
+    }
+
+    setSalvandoSenha(true)
+    const { error } = await supabase.auth.updateUser({ password: novaSenha })
+    setSalvandoSenha(false)
+
+    if (error) {
+      setAvisoSenha(`Erro ao alterar senha: ${error.message}`)
+      return
+    }
+
+    setNovaSenha('')
+    setConfirmarNovaSenha('')
+    setAvisoSenha('Senha alterada com sucesso.')
   }
 
   async function alterarQuantidade(delta) {
@@ -361,10 +421,7 @@ export default function App() {
         translate="no"
         className="min-h-screen w-full overflow-x-hidden bg-zinc-950 text-zinc-100 flex items-center justify-center p-4"
       >
-        <form
-          onSubmit={autenticar}
-          className="w-full max-w-sm bg-zinc-900 border border-zinc-800 rounded-2xl p-6 space-y-4"
-        >
+        <div className="w-full max-w-sm bg-zinc-900 border border-zinc-800 rounded-2xl p-6 space-y-4">
           <div className="flex items-center gap-3">
             <LogoBadge size="w-10 h-10" />
             <div>
@@ -373,49 +430,114 @@ export default function App() {
             </div>
           </div>
 
-          <p className="text-sm text-zinc-400">
-            {modoCadastro ? 'Cria a tua conta para guardar o progresso.' : 'Entra na tua conta.'}
-          </p>
+          {modoRecuperacao ? (
+            <form onSubmit={enviarRecuperacaoSenha} className="space-y-4">
+              <p className="text-sm text-zinc-400">
+                Digite seu e-mail para receber o link de recuperação de senha.
+              </p>
 
-          <input
-            type="email"
-            required
-            placeholder="E-mail"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            className="w-full rounded-xl bg-zinc-950 border border-zinc-800 px-3 py-2 text-base sm:text-sm outline-none focus:border-emerald-500"
-          />
+              <input
+                type="email"
+                required
+                placeholder="E-mail"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="w-full rounded-xl bg-zinc-950 border border-zinc-800 px-3 py-2 text-base sm:text-sm outline-none focus:border-emerald-500"
+              />
 
-          <input
-            type="password"
-            required
-            placeholder="Senha"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            className="w-full rounded-xl bg-zinc-950 border border-zinc-800 px-3 py-2 text-base sm:text-sm outline-none focus:border-emerald-500"
-          />
+              {aviso && (
+                <p
+                  className={`text-xs ${
+                    recuperacaoConcluida ? 'text-emerald-400' : 'text-amber-400'
+                  }`}
+                >
+                  {aviso}
+                </p>
+              )}
 
-          {aviso && <p className="text-xs text-amber-400">{aviso}</p>}
+              <button
+                type="submit"
+                disabled={salvando}
+                className="w-full rounded-xl bg-emerald-500 text-zinc-950 font-semibold py-2.5 text-sm hover:bg-emerald-400 transition"
+              >
+                {salvando ? 'Enviando...' : 'Enviar link de recuperação'}
+              </button>
 
-          <button
-            type="submit"
-            disabled={salvando}
-            className="w-full rounded-xl bg-emerald-500 text-zinc-950 font-semibold py-2.5 text-sm hover:bg-emerald-400 transition"
-          >
-            {salvando ? 'A aguardar...' : modoCadastro ? 'Criar conta' : 'Entrar'}
-          </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setModoRecuperacao(false)
+                  setRecuperacaoConcluida(false)
+                  setAviso('')
+                }}
+                className="w-full text-xs text-zinc-400 hover:text-zinc-200"
+              >
+                Voltar para o login
+              </button>
+            </form>
+          ) : (
+            <form onSubmit={autenticar} className="space-y-4">
+              <p className="text-sm text-zinc-400">
+                {modoCadastro ? 'Cria a tua conta para guardar o progresso.' : 'Entra na tua conta.'}
+              </p>
 
-          <button
-            type="button"
-            onClick={() => {
-              setModoCadastro(!modoCadastro)
-              setAviso('')
-            }}
-            className="w-full text-xs text-zinc-400 hover:text-zinc-200"
-          >
-            {modoCadastro ? 'Já tenho conta — Entrar' : 'Ainda não tenho conta — Cadastrar'}
-          </button>
-        </form>
+              <input
+                type="email"
+                required
+                placeholder="E-mail"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="w-full rounded-xl bg-zinc-950 border border-zinc-800 px-3 py-2 text-base sm:text-sm outline-none focus:border-emerald-500"
+              />
+
+              <input
+                type="password"
+                required
+                placeholder="Senha"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full rounded-xl bg-zinc-950 border border-zinc-800 px-3 py-2 text-base sm:text-sm outline-none focus:border-emerald-500"
+              />
+
+              {!modoCadastro && (
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setModoRecuperacao(true)
+                      setRecuperacaoConcluida(false)
+                      setAviso('')
+                    }}
+                    className="text-xs text-emerald-400 hover:text-emerald-300"
+                  >
+                    Esqueci a senha
+                  </button>
+                </div>
+              )}
+
+              {aviso && <p className="text-xs text-amber-400">{aviso}</p>}
+
+              <button
+                type="submit"
+                disabled={salvando}
+                className="w-full rounded-xl bg-emerald-500 text-zinc-950 font-semibold py-2.5 text-sm hover:bg-emerald-400 transition"
+              >
+                {salvando ? 'A aguardar...' : modoCadastro ? 'Criar conta' : 'Entrar'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setModoCadastro(!modoCadastro)
+                  setAviso('')
+                }}
+                className="w-full text-xs text-zinc-400 hover:text-zinc-200"
+              >
+                {modoCadastro ? 'Já tenho conta — Entrar' : 'Ainda não tenho conta — Cadastrar'}
+              </button>
+            </form>
+          )}
+        </div>
       </div>
     )
   }
@@ -546,6 +668,7 @@ export default function App() {
               onClick={() => {
                 setMostrarConfig(!mostrarConfig)
                 setConfirmarReset(false)
+                setAvisoSenha('')
               }}
               className="text-xs text-zinc-300 hover:text-white border border-zinc-800 px-3 py-1.5 rounded-lg"
             >
@@ -562,7 +685,7 @@ export default function App() {
         </div>
 
         {mostrarConfig ? (
-          <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-4 space-y-4">
+          <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-4 space-y-5">
             <form onSubmit={guardarPerfil} className="space-y-3">
               <p className="text-xs font-semibold text-zinc-300">Configurar base e meta</p>
 
@@ -650,6 +773,49 @@ export default function App() {
                 className="w-full rounded-xl bg-zinc-100 text-zinc-950 font-semibold py-2 text-xs hover:bg-white transition"
               >
                 {salvando ? 'A guardar...' : 'Guardar configuração'}
+              </button>
+            </form>
+
+            <form onSubmit={alterarSenha} className="border-t border-zinc-800 pt-4 space-y-3">
+              <p className="text-xs font-semibold text-zinc-300">Alterar senha</p>
+
+              <div className="space-y-2.5">
+                <input
+                  type="password"
+                  placeholder="Nova senha (mín. 6 caracteres)"
+                  value={novaSenha}
+                  onChange={(e) => setNovaSenha(e.target.value)}
+                  className="w-full rounded-lg bg-zinc-900 border border-zinc-800 px-2.5 py-2 text-base sm:text-sm text-zinc-100 outline-none focus:border-emerald-500"
+                />
+
+                <input
+                  type="password"
+                  placeholder="Confirmar nova senha"
+                  value={confirmarNovaSenha}
+                  onChange={(e) => setConfirmarNovaSenha(e.target.value)}
+                  className="w-full rounded-lg bg-zinc-900 border border-zinc-800 px-2.5 py-2 text-base sm:text-sm text-zinc-100 outline-none focus:border-emerald-500"
+                />
+              </div>
+
+              {avisoSenha && (
+                <p
+                  className={`text-xs ${
+                    avisoSenha.toLowerCase().includes('sucesso') ||
+                    avisoSenha.toLowerCase().includes('verificado')
+                      ? 'text-emerald-400'
+                      : 'text-amber-400'
+                  }`}
+                >
+                  {avisoSenha}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                disabled={salvandoSenha}
+                className="w-full rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/25 py-2 text-xs font-semibold transition"
+              >
+                {salvandoSenha ? 'Salvando senha...' : 'Alterar senha'}
               </button>
             </form>
 
