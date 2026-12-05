@@ -5,6 +5,14 @@ const LIMITE_MENSAGENS_IA = 30
 const COOLDOWN_SEGUNDOS = 10
 const DURACAO_CRISE_SEGUNDOS = 180
 
+const NIVEIS = [
+  { nivel: 1, titulo: 'Despertar', minXp: 0 },
+  { nivel: 2, titulo: 'Fôlego em Construção', minXp: 60 },
+  { nivel: 3, titulo: 'Controle Ativo', minXp: 160 },
+  { nivel: 4, titulo: 'Mente Firme', minXp: 320 },
+  { nivel: 5, titulo: 'Mestre da Escolha', minXp: 550 },
+]
+
 function obterDataLocalISO() {
   const agora = new Date()
   const ano = agora.getFullYear()
@@ -100,6 +108,40 @@ function obterJanelaSemana(registrosLista, meta, hojeISO) {
   return { dias, diasBatidos, sequenciaAtual }
 }
 
+function calcularNivel(xp) {
+  let atual = NIVEIS[0]
+  let proximo = NIVEIS[1] || null
+
+  for (let i = 0; i < NIVEIS.length; i++) {
+    if (xp >= NIVEIS[i].minXp) {
+      atual = NIVEIS[i]
+      proximo = NIVEIS[i + 1] || null
+    }
+  }
+
+  if (!proximo) {
+    return {
+      ...atual,
+      xp,
+      progressoPct: 100,
+      xpFaltante: 0,
+      proximoTitulo: 'Nível Máximo',
+    }
+  }
+
+  const faixa = Math.max(1, proximo.minXp - atual.minXp)
+  const dentro = Math.max(0, xp - atual.minXp)
+  const progressoPct = Math.min(100, Math.round((dentro / faixa) * 100))
+
+  return {
+    ...atual,
+    xp,
+    progressoPct,
+    xpFaltante: Math.max(0, proximo.minXp - xp),
+    proximoTitulo: proximo.titulo,
+  }
+}
+
 function LogoBadge({ size = 'w-8 h-8' }) {
   const [erroImg, setErroImg] = useState(false)
 
@@ -173,6 +215,15 @@ export default function App() {
   const [cooldownRestante, setCooldownRestante] = useState(0)
   const [tempoCrise, setTempoCrise] = useState(0)
 
+  const [alvoNome, setAlvoNome] = useState('Meu prêmio')
+  const [alvoValor, setAlvoValor] = useState(120)
+  const [editandoAlvo, setEditandoAlvo] = useState(false)
+  const [rascunhoAlvoNome, setRascunhoAlvoNome] = useState('Meu prêmio')
+  const [rascunhoAlvoValor, setRascunhoAlvoValor] = useState('120')
+
+  const [ondasVencidas, setOndasVencidas] = useState(0)
+  const [modalConquistasAberto, setModalConquistasAberto] = useState(false)
+
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
       setSessao(data.session ?? null)
@@ -203,10 +254,34 @@ export default function App() {
           setBancoMensagensIA(lista.slice(0, LIMITE_MENSAGENS_IA))
         }
       }
+
+      const salvoGamificacao = localStorage.getItem(`zerofumo_gamificacao_${sessao.user.id}`)
+      if (salvoGamificacao) {
+        const parsed = JSON.parse(salvoGamificacao)
+        if (parsed.alvoNome) {
+          setAlvoNome(parsed.alvoNome)
+          setRascunhoAlvoNome(parsed.alvoNome)
+        }
+        if (typeof parsed.alvoValor === 'number' && parsed.alvoValor > 0) {
+          setAlvoValor(parsed.alvoValor)
+          setRascunhoAlvoValor(String(parsed.alvoValor))
+        }
+        if (typeof parsed.ondasVencidas === 'number') {
+          setOndasVencidas(parsed.ondasVencidas)
+        }
+      }
     } catch {
       // ignora erro de leitura do localStorage
     }
   }, [sessao])
+
+  function salvarGamificacaoLocal(userId, dados) {
+    try {
+      localStorage.setItem(`zerofumo_gamificacao_${userId}`, JSON.stringify(dados))
+    } catch {
+      // ignora erro de armazenamento
+    }
+  }
 
   useEffect(() => {
     if (cooldownRestante <= 0) return
@@ -226,7 +301,7 @@ export default function App() {
 
   useEffect(() => {
     if (!feedbackAcao) return
-    const timer = setTimeout(() => setFeedbackAcao(''), 2200)
+    const timer = setTimeout(() => setFeedbackAcao(''), 2400)
     return () => clearTimeout(timer)
   }, [feedbackAcao])
 
@@ -460,6 +535,38 @@ export default function App() {
     await supabase.auth.signOut()
   }
 
+  function salvarAlvo(e) {
+    e.preventDefault()
+    const nomeLimpo = rascunhoAlvoNome.trim() || 'Meu prêmio'
+    const valorNumerico = Math.max(1, parseNum(rascunhoAlvoValor, 120))
+    setAlvoNome(nomeLimpo)
+    setAlvoValor(valorNumerico)
+    setEditandoAlvo(false)
+    setFeedbackAcao('Alvo atualizado')
+    if (sessao?.user?.id) {
+      salvarGamificacaoLocal(sessao.user.id, {
+        alvoNome: nomeLimpo,
+        alvoValor: valorNumerico,
+        ondasVencidas,
+      })
+    }
+  }
+
+  function registrarVitoriaOnda() {
+    const proximoTotal = ondasVencidas + 1
+    setOndasVencidas(proximoTotal)
+    setPopupFissuraAberto(false)
+    setTempoCrise(0)
+    setFeedbackAcao(`+1 onda vencida (${proximoTotal})`)
+    if (sessao?.user?.id) {
+      salvarGamificacaoLocal(sessao.user.id, {
+        alvoNome,
+        alvoValor,
+        ondasVencidas: proximoTotal,
+      })
+    }
+  }
+
   if (carregando) {
     return (
       <div className="min-h-screen w-full overflow-x-hidden bg-zinc-950 text-zinc-100 flex items-center justify-center">
@@ -640,7 +747,8 @@ export default function App() {
     (acc, item) => acc + Math.max(0, consumoInicial - parseNum(item.quantidade, 0)),
     0
   )
-  const economiaAcumulada = (totalCigarrosPoupadosAcumulados * precoPorCigarro).toFixed(2)
+  const economiaAcumuladaNum = totalCigarrosPoupadosAcumulados * precoPorCigarro
+  const economiaAcumulada = economiaAcumuladaNum.toFixed(2)
 
   const semana = obterJanelaSemana(registros, metaDiaria, HOJE)
 
@@ -660,6 +768,60 @@ export default function App() {
     diasRegistradosCount > 0
       ? Math.min(...ultimos30.map((r) => parseNum(r.quantidade, 0)))
       : 0
+
+  const xpTotal =
+    totalCigarrosPoupadosAcumulados * 6 +
+    semana.diasBatidos * 20 +
+    ondasVencidas * 15 +
+    (qtdHoje <= metaDiaria && diasRegistradosCount > 0 ? 15 : 0)
+  const statusNivel = calcularNivel(xpTotal)
+
+  const progressoAlvoPct = Math.min(
+    100,
+    Math.max(0, Math.round((economiaAcumuladaNum / Math.max(1, alvoValor)) * 100))
+  )
+  const faltaParaAlvo = Math.max(0, alvoValor - economiaAcumuladaNum).toFixed(2)
+
+  const conquistas = [
+    {
+      id: 'primeiro-passo',
+      titulo: 'Primeiro Passo',
+      desc: 'Registrou seu primeiro dia de acompanhamento',
+      desbloqueada: diasRegistradosCount >= 1,
+    },
+    {
+      id: 'dia-na-meta',
+      titulo: 'Dia na Meta',
+      desc: 'Encaixou pelo menos 1 dia dentro da meta diária',
+      desbloqueada: diasNaMeta30 >= 1,
+    },
+    {
+      id: 'onda-domada',
+      titulo: 'Onda Domada',
+      desc: 'Venceu pelo menos 1 vontade de fumar no pop-up',
+      desbloqueada: ondasVencidas >= 1,
+    },
+    {
+      id: 'tres-dias-seguidos',
+      titulo: 'Ritmo Firme',
+      desc: 'Alcançou 3 dias seguidos dentro da meta na semana',
+      desbloqueada: semana.sequenciaAtual >= 3,
+    },
+    {
+      id: 'economia-50',
+      titulo: 'Cofre Aquecendo',
+      desc: 'Acumulou R$ 50,00 ou mais de economia estimada',
+      desbloqueada: economiaAcumuladaNum >= 50,
+    },
+    {
+      id: 'alvo-batido',
+      titulo: 'Alvo Conquistado',
+      desc: `Atingiu 100% do seu alvo (${alvoNome})`,
+      desbloqueada: progressoAlvoPct >= 100,
+    },
+  ]
+
+  const conquistasDesbloqueadasCount = conquistas.filter((c) => c.desbloqueada).length
 
   async function pedirApoioFissura() {
     if (carregandoFissura || cooldownRestante > 0) return
@@ -945,6 +1107,36 @@ export default function App() {
           </div>
         ) : (
           <>
+            <div className="bg-zinc-950/90 border border-zinc-800 rounded-xl p-3.5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-400">
+                    Nível {statusNivel.nivel} · {statusNivel.titulo}
+                  </p>
+                  <p className="text-xs text-zinc-400 mt-0.5">
+                    {statusNivel.xpFaltante > 0
+                      ? `${statusNivel.xpFaltante} XP para ${statusNivel.proximoTitulo}`
+                      : 'Nível máximo alcançado'}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setModalConquistasAberto(true)}
+                  className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 transition shrink-0"
+                >
+                  Medalhas {conquistasDesbloqueadasCount}/{conquistas.length}
+                </button>
+              </div>
+
+              <div className="w-full h-1.5 rounded-full bg-zinc-800 overflow-hidden">
+                <div
+                  className="h-full bg-emerald-400 transition-all duration-300"
+                  style={{ width: `${statusNivel.progressoPct}%` }}
+                />
+              </div>
+            </div>
+
             <div className="grid grid-cols-2 gap-3">
               <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-4">
                 <p className="text-xs text-zinc-400">Fumados hoje</p>
@@ -1021,6 +1213,79 @@ export default function App() {
                   {totalCigarrosAcumulados} fumados desde o início
                 </p>
               </div>
+            </div>
+
+            <div className="bg-zinc-950/90 border border-zinc-800 rounded-xl p-3.5 space-y-2">
+              {editandoAlvo ? (
+                <form onSubmit={salvarAlvo} className="space-y-2.5">
+                  <p className="text-xs font-semibold text-zinc-300">Definir alvo da economia</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={rascunhoAlvoNome}
+                      onChange={(e) => setRascunhoAlvoNome(e.target.value)}
+                      placeholder="Ex.: Fone novo"
+                      className="rounded-lg bg-zinc-900 border border-zinc-800 px-2.5 py-1.5 text-base sm:text-xs text-zinc-100"
+                    />
+                    <input
+                      type="number"
+                      min="1"
+                      step="1"
+                      value={rascunhoAlvoValor}
+                      onChange={(e) => setRascunhoAlvoValor(e.target.value)}
+                      placeholder="Valor R$"
+                      className="rounded-lg bg-zinc-900 border border-zinc-800 px-2.5 py-1.5 text-base sm:text-xs text-zinc-100"
+                    />
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setEditandoAlvo(false)}
+                      className="flex-1 rounded-lg bg-zinc-800 py-1.5 text-xs text-zinc-300"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="submit"
+                      className="flex-1 rounded-lg bg-emerald-500 py-1.5 text-xs font-semibold text-zinc-950"
+                    >
+                      Salvar alvo
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-semibold text-zinc-200">
+                        Alvo: {alvoNome} (R$ {alvoValor.toFixed(2)})
+                      </p>
+                      <p className="text-[11px] text-zinc-400">
+                        {progressoAlvoPct >= 100
+                          ? 'Alvo alcançado com sua economia.'
+                          : `Faltam R$ ${faltaParaAlvo} na economia acumulada`}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRascunhoAlvoNome(alvoNome)
+                        setRascunhoAlvoValor(String(alvoValor))
+                        setEditandoAlvo(true)
+                      }}
+                      className="text-[11px] text-emerald-400 hover:text-emerald-300 shrink-0"
+                    >
+                      Ajustar
+                    </button>
+                  </div>
+                  <div className="w-full h-2 rounded-full bg-zinc-800 overflow-hidden">
+                    <div
+                      className="h-full bg-emerald-400 transition-all duration-300"
+                      style={{ width: `${progressoAlvoPct}%` }}
+                    />
+                  </div>
+                </>
+              )}
             </div>
 
             <div className="space-y-3 pt-1">
@@ -1123,9 +1388,68 @@ export default function App() {
         {aviso && <p className="text-xs text-amber-400">{aviso}</p>}
       </div>
 
+      {modalConquistasAberto && (
+        <div
+          onClick={() => setModalConquistasAberto(false)}
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm bg-zinc-900 border border-zinc-800 rounded-2xl p-6 space-y-4 shadow-2xl max-h-[85vh] overflow-y-auto"
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-lg font-bold text-zinc-100">Medalhas e Marcos</h2>
+                <p className="text-xs text-zinc-400">
+                  {conquistasDesbloqueadasCount} de {conquistas.length} desbloqueadas ·{' '}
+                  {ondasVencidas} {ondasVencidas === 1 ? 'onda vencida' : 'ondas vencidas'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setModalConquistasAberto(false)}
+                className="text-xs text-zinc-400 hover:text-zinc-200 px-2.5 py-1 rounded-lg border border-zinc-800"
+              >
+                Fechar
+              </button>
+            </div>
+
+            <div className="space-y-2.5">
+              {conquistas.map((c) => (
+                <div
+                  key={c.id}
+                  className={`rounded-xl p-3 border ${
+                    c.desbloqueada
+                      ? 'bg-emerald-500/10 border-emerald-500/35 text-zinc-100'
+                      : 'bg-zinc-950/70 border-zinc-800/80 text-zinc-500'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-bold">{c.titulo}</p>
+                    <span
+                      className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                        c.desbloqueada
+                          ? 'bg-emerald-500/20 text-emerald-300'
+                          : 'bg-zinc-900 text-zinc-500'
+                      }`}
+                    >
+                      {c.desbloqueada ? 'Conquistada' : 'Bloqueada'}
+                    </span>
+                  </div>
+                  <p className="text-xs mt-1 opacity-90">{c.desc}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
       {popupFissuraAberto && mensagemFissura && (
         <div
-          onClick={() => setPopupFissuraAberto(false)}
+          onClick={() => {
+            setPopupFissuraAberto(false)
+            setTempoCrise(0)
+          }}
           className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
         >
           <div
@@ -1163,16 +1487,26 @@ export default function App() {
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                setPopupFissuraAberto(false)
-                setTempoCrise(0)
-              }}
-              className="w-full rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold py-2.5 text-sm transition"
-            >
-              Entendido, vou resistir
-            </button>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={registrarVitoriaOnda}
+                className="flex-1 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold py-2.5 text-sm transition"
+              >
+                Resisti a essa onda
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setPopupFissuraAberto(false)
+                  setTempoCrise(0)
+                }}
+                className="rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-semibold px-4 py-2.5 text-sm transition"
+              >
+                Fechar
+              </button>
+            </div>
           </div>
         </div>
       )}
